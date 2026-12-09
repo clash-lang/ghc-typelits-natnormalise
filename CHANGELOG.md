@@ -1,6 +1,7 @@
 # Changelog for the [`ghc-typelits-natnormalise`](http://hackage.haskell.org/package/ghc-typelits-natnormalise) package
 
 ## Unreleased
+* Fixes [#139](https://github.com/clash-lang/ghc-typelits-natnormalise/issues/139) Test failures on GHC 9.14 and later
 
 ## 0.9.7 *September 19th 2026*
 * Support for GHC 10.0 and 10.2

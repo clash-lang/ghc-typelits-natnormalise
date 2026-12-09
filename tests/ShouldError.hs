@@ -40,11 +40,7 @@ test = id
 
 expected1 :: [String]
 expected1 =
-#if __GLASGOW_HASKELL__ >= 914
-  ["Expected: Proxy (2 + x)"
-  ,"  Actual: Proxy (x + 1)"
-  ]
-#elif __GLASGOW_HASKELL__ >= 900
+#if __GLASGOW_HASKELL__ >= 900
   ["Expected: Proxy (x + 1) -> Proxy (2 + x)"
   ,"  Actual: Proxy (x + 1) -> Proxy (x + 1)"
   ]
@@ -69,11 +65,7 @@ test = id
 
 expected2 :: [String]
 expected2 =
-#if __GLASGOW_HASKELL__ >= 914
-  ["Expected: Proxy (x + GCD 9 6)"
-  ,"  Actual: Proxy (2 + x)"
-  ]
-#elif __GLASGOW_HASKELL__ >= 900
+#if __GLASGOW_HASKELL__ >= 900
   ["Expected: Proxy (GCD 6 8 + x) -> Proxy (x + GCD 9 6)"
   ,"  Actual: Proxy (2 + x) -> Proxy (2 + x)"
   ]
@@ -97,11 +89,7 @@ test = proxyFun
 
 expected3 :: [String]
 expected3 =
-#if __GLASGOW_HASKELL__ >= 914
-  ["Expected: Proxy ((x0 + x0) + x0)"
-  ,"  Actual: Proxy 8"
-  ]
-#elif __GLASGOW_HASKELL__ >= 900
+#if __GLASGOW_HASKELL__ >= 900
   ["Expected: Proxy 8 -> ()"
   ,"  Actual: Proxy ((x0 + x0) + x0) -> ()"
   ]
@@ -125,11 +113,7 @@ test = proxyFun
 
 expected4 :: [String]
 expected4 =
-#if __GLASGOW_HASKELL__ >= 914
-  ["Expected: Proxy ((2 * y0) + 4)"
-  ,"  Actual: Proxy 2"
-  ]
-#elif __GLASGOW_HASKELL__ >= 900
+#if __GLASGOW_HASKELL__ >= 900
   ["Expected: Proxy 2 -> ()"
   ,"  Actual: Proxy ((2 * y0) + 4) -> ()"
   ]
@@ -153,11 +137,7 @@ test = proxyFun
 
 expected5 :: [String]
 expected5 =
-#if __GLASGOW_HASKELL__ >= 914
-  ["Expected: Proxy ((2 * y"
-  ,"Actual: Proxy 7"
-  ]
-#elif __GLASGOW_HASKELL__ >= 900
+#if __GLASGOW_HASKELL__ >= 900
   ["Expected: Proxy 7 -> ()"
   ,"Actual: Proxy ((2 * y"
   ]
@@ -206,11 +186,7 @@ test = id
 
 expected7 :: [String]
 expected7 =
-#if __GLASGOW_HASKELL__ >= 914
-  ["Expected: Proxy (y + x)"
-  ,"  Actual: Proxy x"
-  ]
-#elif __GLASGOW_HASKELL__ >= 900
+#if __GLASGOW_HASKELL__ >= 900
   ["Expected: Proxy x -> Proxy (y + x)"
   ,"  Actual: Proxy x -> Proxy x"
   ]
@@ -234,11 +210,7 @@ test = id
 
 expected8 :: [String]
 expected8 =
-#if __GLASGOW_HASKELL__ >= 914
-  ["Expected: Proxy (n + d)"
-  ,"  Actual: Proxy n"
-  ]
-#elif __GLASGOW_HASKELL__ >= 900
+#if __GLASGOW_HASKELL__ >= 900
   ["Expected: Proxy n -> Proxy (n + d)"
   ,"  Actual: Proxy n -> Proxy n"
   ]
@@ -319,11 +291,7 @@ test _ _ = id
 
 expected11 :: [String]
 expected11 =
-#if __GLASGOW_HASKELL__ >= 914
-  ["Expected: Proxy 5"
-  ,"  Actual: Proxy ((2 * a) + b)"
-  ]
-#elif __GLASGOW_HASKELL__ >= 900
+#if __GLASGOW_HASKELL__ >= 900
   ["Expected: Proxy ((2 * a) + b) -> Proxy 5"
   ,"  Actual: Proxy 5 -> Proxy 5"
   ]
