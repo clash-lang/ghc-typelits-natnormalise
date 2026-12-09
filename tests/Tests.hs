@@ -123,7 +123,9 @@ powUNat x (USucc y) = multUNat x (powUNat x y)
 -- 1
 head :: Vec (n + 1) a -> a
 head (x :> _) = x
+#if __GLASGOW_HASKELL__ < 912
 head Nil = error "head: impossible"
+#endif
 
 head'
   :: forall n a
@@ -138,7 +140,9 @@ head' = head @(n-1)
 -- <2,3>
 tail :: Vec (n + 1) a -> Vec n a
 tail (_ :> xs) = xs
+#if __GLASGOW_HASKELL__ < 912
 tail Nil = error "tail: impossible"
+#endif
 
 tail' :: (1 <= m) => Vec m a -> Vec (m-1) a
 tail' = tail
@@ -150,7 +154,9 @@ tail' = tail
 init :: Vec (n + 1) a -> Vec n a
 init (_ :> Nil)     = Nil
 init (x :> y :> ys) = x :> init (y :> ys)
+#if __GLASGOW_HASKELL__ < 912
 init Nil            = error "init: impossible"
+#endif
 
 init' :: (1 <= m) => Vec m a -> Vec (m-1) a
 init' = init
@@ -177,7 +183,9 @@ splitAtU :: UNat m -> Vec (m + n) a -> (Vec m a, Vec n a)
 splitAtU UZero     ys        = (Nil,ys)
 splitAtU (USucc s) (y :> ys) = let (as,bs) = splitAtU s ys
                                in  (y :> as, bs)
-splitAtU (USucc _) Nil       = error "splitAtU: impossible"
+#if __GLASGOW_HASKELL__ < 915
+splitAtU (USucc _) _         = error "splitAtU: impossible"
+#endif
 
 {-# INLINE splitAtI #-}
 -- | Split a vector into two vectors where the length of the two is determined
@@ -253,8 +261,9 @@ unconcatU (USucc n') m ys = let (as,bs) = splitAtU m ys
 merge :: Vec n a -> Vec n a -> Vec (n + n) a
 merge Nil       Nil       = Nil
 merge (x :> xs) (y :> ys) = x :> y :> merge xs ys
-merge Nil       (_ :> _)  = error "merge: impossible"
-merge (_ :> _)  Nil       = error "merge: impossible"
+#if __GLASGOW_HASKELL__ < 915
+merge _         _         = error "merge: impossible"
+#endif
 
 -- | 'drop' @n xs@ returns the suffix of @xs@ after the first @n@ elements
 --
