@@ -73,8 +73,9 @@ jobs:
           branch="release/v$VERSION"
           url="https://hackage.haskell.org/package/${GITHUB_REPOSITORY#*/}-$VERSION/candidate"
           {
-            echo "[Inspect the Hackage candidate and Haddocks]($url)" | tee -a "$GITHUB_STEP_SUMMARY"
-            echo "After merging, approve the hackage deployment in the master CI run to publish."
+            echo "- [Review the Hackage candidate and Haddocks]($url)." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo '- Merge this PR once CI passes.'
+            echo '- In the **master** CI run, choose **Review deployments → hackage → Approve and deploy**.'
             echo
             python3 .github/scripts/release.py notes
           } > "$RUNNER_TEMP/notes.md"

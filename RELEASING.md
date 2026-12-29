@@ -1,10 +1,8 @@
 # Releasing a GHC TypeLits plugin
 
-1. On `master`, run **Actions → Open release PR** and enter a higher version without the `v`. This uploads a **public Hackage candidate** with Haddocks and opens the PR.
-2. Follow the candidate link in the PR and review the package, changelog and Haddocks. CI compares the PR’s source archive to the tested candidate. Merge once **All jobs finished** passes.
-3. In the merged commit’s CI run, choose **Review deployments → hackage → Approve and deploy**. Leave the publish button on Hackage alone. CI verifies the rebuilt source against the candidate, publishes it and the new docs, then tags the commit and creates the GitHub release.
-
-CI recognizes a release when the Cabal version increases and the changelog changes with it. Publication requires a matching candidate and approval on upstream `master`.
+- Run **Actions → Open release PR** on `master` and enter the version without `v`.
+- Review the public Hackage candidate and Haddocks. Merge the PR once CI passes.
+- In the `master` CI run, choose **Review deployments → hackage → Approve and deploy**.
 
 ## Changelog entries
 
