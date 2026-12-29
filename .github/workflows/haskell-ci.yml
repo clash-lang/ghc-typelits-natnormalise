@@ -259,8 +259,9 @@ jobs:
       artifact: ${{ steps.check.outputs.artifact }}
     steps:
       - id: check
-        uses: clash-lang/clash-release@260a7f7a6125cafd0c729c4f4004c5f8c317f8ce
+        uses: clash-lang/clash-release@e415aa782ac309918ab62574d3513e45f4ede31e
         with:
+          release_branch: ${{ vars.RELEASE_BRANCH }}
           recover_version: ${{ inputs.recover_version }}
       - name: Check tested-with against the GHC matrix
         run: python3 .github/scripts/regenerate-ci.py --check
@@ -280,7 +281,7 @@ jobs:
     if: needs.checks.outputs.artifact && vars.HACKAGE_PUBLISH == 'true'
     permissions:
       contents: write
-    uses: clash-lang/clash-release/.github/workflows/publish.yml@260a7f7a6125cafd0c729c4f4004c5f8c317f8ce
+    uses: clash-lang/clash-release/.github/workflows/publish.yml@e415aa782ac309918ab62574d3513e45f4ede31e
     with:
       artifact: ${{ needs.checks.outputs.artifact }}
       tag: ${{ needs.checks.outputs.tag }}

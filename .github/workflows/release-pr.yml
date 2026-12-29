@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   prepare:
-    uses: clash-lang/clash-release/.github/workflows/prepare.yml@260a7f7a6125cafd0c729c4f4004c5f8c317f8ce
+    uses: clash-lang/clash-release/.github/workflows/prepare.yml@e415aa782ac309918ab62574d3513e45f4ede31e
     permissions:
       contents: write
       pull-requests: write
