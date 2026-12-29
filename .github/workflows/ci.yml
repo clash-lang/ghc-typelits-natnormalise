@@ -31,8 +31,10 @@ jobs:
       - name: Match the release PR to its Hackage candidate
         if: steps.check.outputs.version && github.event_name == 'pull_request'
         shell: bash
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
         run: |
-          id="$(basename ./*.cabal .cabal)-$(cat .github/release-version)"
+          id="$(basename ./*.cabal .cabal)-$VERSION"
           nix shell .#cabal -c cabal sdist all --output-dir="$RUNNER_TEMP"
           curl -fsSL --retry 2 -H 'Cache-Control: no-cache' \
             "https://hackage.haskell.org/package/$id/candidate/$id.tar.gz" | cmp - "$RUNNER_TEMP/$id.tar.gz"

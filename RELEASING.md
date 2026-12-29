@@ -1,10 +1,10 @@
 # Releasing a GHC TypeLits plugin
 
-1. On `master`, run **Actions → Prepare release** with a higher version, without the `v`. Check **Upload a public Hackage candidate and open a release PR**. Leave it unchecked for a patch preview.
+1. On `master`, run **Actions → Open release PR** and enter a higher version without the `v`. This uploads a **public Hackage candidate** with Haddocks and opens the PR.
 2. Follow the candidate link in the PR and review the package, changelog and Haddocks. CI compares the PR’s source archive to the tested candidate. Merge once **All jobs finished** passes.
 3. In the merged commit’s CI run, choose **Review deployments → hackage → Approve and deploy**. Leave the publish button on Hackage alone. CI verifies the rebuilt source against the candidate, publishes it and the new docs, then tags the commit and creates the GitHub release.
 
-Only an upstream `master` push that changes `.github/release-version` and increases the Cabal version together can publish. Keep the marker after release.
+CI recognizes a release when the Cabal version increases and the changelog changes with it. Publication requires a matching candidate and approval on upstream `master`.
 
 ## Changelog entries
 
@@ -23,12 +23,14 @@ After reviewers are in place, set the repository variable `HACKAGE_PUBLISH=true`
 
 ## Recovery
 
-Choose **Re-run failed jobs** on the original run to reuse its archives. CI retains the merged build for 30 days. Each Cabal upload gets three attempts with a 90-second timeout and waits of 5 and 15 seconds. CI checks Hackage before retrying, skips identical uploads and stops on mismatches.
+Each Cabal upload gets up to three attempts with a 90-second timeout and waits of 5 and 15 seconds. CI retries transient errors when checking Hackage, skips identical uploads and resends only missing files.
+
+Choose **Re-run failed jobs** on the original run to reuse its archives. CI retains the merged build for 30 days.
 
 If the source changed, prepare a new candidate before merging. Use a new version or review and retire the stale candidate and branch first. Inspect conflicting tags or expired artifacts manually. Never move a published tag.
 
 ## Local checks
 
-- Preview release notes with `nix develop -c python3 .github/scripts/release.py prepare VERSION`. Add `--write` to apply the changes after committing the entries.
+- Preview notes without uploading anything with `nix develop -c qlog collect --version VERSION`.
 - Run `cabal update` inside `nix develop`, then `bash .github/scripts/package.sh bundle` to test the unpacked source and build Haddocks in a fresh output directory.
 - When changing `tested-with`, run `bash .github/scripts/regenerate-ci.sh` with the haskell-ci version recorded in the generated file. CI runs on PRs and pushes to `master`. Run it manually to check another branch.

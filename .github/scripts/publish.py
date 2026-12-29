@@ -1,33 +1,29 @@
 #!/usr/bin/env python3
-"""Upload a candidate during preparation or publish after approval on master."""
+"""Upload a candidate or publish the reviewed package after approval."""
 
 import gzip
-import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 from release import manifest, release_notes
 
 
-def get(path, *, missing=False):
-    request = urllib.request.Request(
-        "https://hackage.haskell.org/package/" + path,
-        headers={"User-Agent": "clash-lang/typelits-release", "Cache-Control": "no-cache"},
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=60) as response:
-            if response.status != 200:
-                raise ValueError(f"Unexpected Hackage response for {path}: {response.status}")
-            return response.read()
-    except urllib.error.HTTPError as error:
-        if missing and error.code == 404:
+def get(path):
+    """Retry transient Hackage errors. Only a 404 means an upload is missing."""
+    with tempfile.NamedTemporaryFile() as output:
+        status = subprocess.check_output([
+            "curl", "-sSL", "--retry", "2", "--max-time", "60", "-H", "Cache-Control: no-cache",
+            "-o", output.name, "-w", "%{http_code}", f"https://hackage.haskell.org/package/{path}",
+        ], text=True)
+        if status == "404":
             return None
-        raise
+        if status != "200":
+            raise ValueError(f"Hackage returned {status} for {path}")
+        return output.read()
 
 
 def check_tag(package, version, *, resume):
@@ -42,34 +38,32 @@ def check_tag(package, version, *, resume):
         raise ValueError(f"Conflicting tag v{version} points at {target}")
 
 
-def published(package, version):
-    versions = json.loads(get(f"{package}.json"))
-    if not isinstance(versions, dict) or not versions:
-        raise ValueError("Unexpected Hackage version list")
-    return version in versions
-
-
-def already_uploaded(path, *, candidate, docs=False, missing=True):
-    """Only an explicit 404 can authorize a retry after an ambiguous failure."""
-    name = path.name.removesuffix("-docs.tar.gz" if docs else ".tar.gz")
-    if candidate:
-        name += "/candidate"
-    remote = get(f"{name}/{'docs.tar' if docs else path.name}", missing=missing)
-    if remote is None:
+def matches(path, remote, *, docs=False):
+    data = get(remote)
+    if data is None:
         return False
     expected = path.read_bytes()
     if docs:
         # Hackage can serve the documentation tar with or without gzip.
-        if remote.startswith(b"\x1f\x8b"):
-            remote = gzip.decompress(remote)
+        if data.startswith(b"\x1f\x8b"):
+            data = gzip.decompress(data)
         expected = gzip.decompress(expected)
-    if remote != expected:
+    if data != expected:
         raise ValueError(f"Hackage content differs for {path.name}. Inspect before continuing.")
-    print(f"{path.name} already uploaded and identical.")
+    print(f"{remote} matches the tested archive.")
     return True
 
 
-def cabal_upload(path, token, *, candidate, docs=False):
+def upload(folder, name, token, *, candidate, docs=False):
+    path = folder / (name + ("-docs.tar.gz" if docs else ".tar.gz"))
+    base = f"{name}/candidate" if candidate else name
+    remote = f"{base}/{'docs.tar' if docs else path.name}"
+    if matches(path, remote, docs=docs):
+        return
+    # Published sources can outlive their candidate when only docs need a retry.
+    if not candidate and not docs and not matches(path, f"{name}/candidate/{path.name}"):
+        raise ValueError(f"Missing candidate for {name}")
+
     args = ["cabal", "upload", f"--token={token}"]
     if not candidate:
         args.append("--publish")
@@ -83,62 +77,38 @@ def cabal_upload(path, token, *, candidate, docs=False):
         except subprocess.TimeoutExpired:
             # The exception includes the command-line token. Never print it.
             print("Cabal timed out.", flush=True)
-
-        # Cabal can lose the response after Hackage has accepted the upload.
         time.sleep(delay)
-        if already_uploaded(path, candidate=candidate, docs=docs):
+        if matches(path, remote, docs=docs):
             return
     raise ValueError(f"Upload failed for {path.name}. Re-run failed jobs to retry.")
-
-
-def upload(package, version, folder, token, *, candidate):
-    if not token:
-        secret = "HACKAGE_CANDIDATE_TOKEN" if candidate else "HACKAGE_TOKEN"
-        raise ValueError(f"Missing environment secret {secret}")
-    name = f"{package}-{version}"
-    source = folder / f"{name}.tar.gz"
-    docs = folder / f"{name}-docs.tar.gz"
-    subprocess.run(["sha256sum", "--check", "SHA256SUMS"], cwd=folder, check=True)
-    if candidate:
-        if not already_uploaded(source, candidate=True):
-            cabal_upload(source, token, candidate=True)
-    elif published(package, version):
-        # Publishing the source removes its candidate, even if docs still need a retry.
-        already_uploaded(source, candidate=False, missing=False)
-    else:
-        # Never publish a different source archive from the one reviewers inspected.
-        if not already_uploaded(source, candidate=True):
-            raise ValueError(f"Missing candidate for {name}. Run Prepare release before publishing.")
-        cabal_upload(source, token, candidate=False)
-    if not already_uploaded(docs, candidate=candidate, docs=True):
-        cabal_upload(docs, token, candidate=candidate, docs=True)
 
 
 def main():
     action, *args = sys.argv[1:]
     token = os.environ.pop("HACKAGE_TOKEN", "")
     path, _, version = manifest()
-    package = path.stem
-    if os.environ["GITHUB_REPOSITORY"] != f"clash-lang/{package}":
-        raise ValueError("Not the upstream package repository")
-    if os.environ["GITHUB_REF"] != "refs/heads/master":
-        raise ValueError("Expected master")
-    release_notes(version)
-    if action in ("preflight", "candidate"):
-        if os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch":
-            raise ValueError("Only Prepare release can upload a candidate")
-        check_tag(package, version, resume=False)
-        if published(package, version):
-            raise ValueError(f"{package}-{version} already exists on Hackage")
-    elif action in ("upload", "check-tag"):
-        if os.environ["GITHUB_EVENT_NAME"] != "push":
-            raise ValueError("Only a push can publish")
-        check_tag(package, version, resume=True)
-    else:
+    name = f"{path.stem}-{version}"
+    if (os.environ["GITHUB_REPOSITORY"] != f"clash-lang/{path.stem}"
+            or os.environ["GITHUB_REF"] != "refs/heads/master"):
+        raise ValueError("Expected the upstream master branch")
+    candidate = action in ("preflight", "candidate")
+    if not candidate and action not in ("upload", "check-tag"):
         raise ValueError("Expected preflight, candidate DIR, upload DIR or check-tag")
-    if action in ("candidate", "upload"):
-        folder, = args
-        upload(package, version, Path(folder), token, candidate=action == "candidate")
+    event = "workflow_dispatch" if candidate else "push"
+    if os.environ["GITHUB_EVENT_NAME"] != event:
+        raise ValueError(f"{action} requires {event}")
+    release_notes(version)
+    check_tag(path.stem, version, resume=not candidate)
+    if candidate and get(f"{name}/{name}.tar.gz") is not None:
+        raise ValueError(f"{name} already exists on Hackage")
+    if action in ("preflight", "check-tag"):
+        return
+    if not token:
+        raise ValueError("Missing Hackage environment secret")
+    folder, = map(Path, args)
+    subprocess.run(["sha256sum", "--check", "SHA256SUMS"], cwd=folder, check=True)
+    upload(folder, name, token, candidate=candidate)
+    upload(folder, name, token, candidate=candidate, docs=True)
 
 
 if __name__ == "__main__":
