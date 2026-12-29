@@ -37,6 +37,8 @@ def manifest():
 
 def release_notes(version, log=None):
     if log is None:
+        if MARKER.is_symlink() or MARKER.read_text() != version + "\n":
+            raise ValueError("Release marker must contain the Cabal version and a newline")
         log = LOG.read_text()
     headings = list(HEADING.finditer(log))
     if (not headings or headings[0][1] != version
@@ -92,19 +94,16 @@ def check():
 
     # HEAD^1 is the base of a PR merge ref, squash commit or merge commit.
     changed = git("diff", "--name-only", "HEAD^1", "HEAD", "--", str(MARKER))
-    if changed:
-        if MARKER.is_symlink() or MARKER.read_text() != version + "\n":
-            raise ValueError("Release marker must contain the Cabal version and a newline")
-        old = cabal_version(git("show", f"HEAD^1:{path}"))
-        if version_key(version) <= version_key(old):
-            raise ValueError("Change the marker and increase the Cabal version together")
-        release_notes(version)
-        subprocess.run(["qlog", "clean"], check=True, stdout=sys.stderr)
-    else:
+    if not changed:
         subprocess.run(["qlog", "check", "--all"], check=True, stdout=sys.stderr)
-    print(f"package={path.stem}")
+        return
+
+    old = cabal_version(git("show", f"HEAD^1:{path}"))
+    if version_key(version) <= version_key(old):
+        raise ValueError("Change the marker and increase the Cabal version together")
+    release_notes(version)
+    subprocess.run(["qlog", "clean"], check=True, stdout=sys.stderr)
     print(f"version={version}")
-    print(f"requested={'true' if changed else 'false'}")
 
 
 def main():

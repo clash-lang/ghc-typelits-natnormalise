@@ -18,6 +18,7 @@
         });
       in {
         packages.qlog = changelog;
+        packages.cabal = pkgs.cabal-install;
         devShells = shells // { default = shells.ghc984; };
       });
 }

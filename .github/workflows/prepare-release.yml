@@ -16,18 +16,16 @@ permissions:
   contents: read
 
 jobs:
-  preview:
-    name: Prepare release patch
+  prepare:
     runs-on: ubuntu-24.04
     outputs:
-      artifact: ${{ steps.patch.outputs.artifact }}
-      checksum: ${{ steps.build.outputs.checksum }}
+      artifact: ${{ steps.prepared.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-      - id: patch
+      - name: Collect qlog entries and bump the version
         env:
           VERSION: ${{ inputs.version }}
         run: |
@@ -36,36 +34,24 @@ jobs:
           git diff --cached --check
           mkdir "$RUNNER_TEMP/prepared"
           git diff --cached --binary > "$RUNNER_TEMP/prepared/release.patch"
-          echo "artifact=release-patch-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
-      - name: Check Hackage and remote tags before opening a PR
-        if: inputs.open_pr
-        run: python3 .github/scripts/publish.py preflight
-      - uses: haskell-actions/setup@0f8e8c99d88aeb3fbfd523f1ef2c6f762d10d64d
-        if: inputs.open_pr
-        with:
-          ghc-version: '9.8.4'
-          cabal-version: '3.14.2.0'
-      - name: Build and test the candidate without upload credentials
-        id: build
+      - name: Build and test the candidate
         if: inputs.open_pr
         run: |
-          bundle="$RUNNER_TEMP/prepared/bundle"
-          bash .github/scripts/package.sh "${GITHUB_REPOSITORY#*/}" "$(cat .github/release-version)" "$bundle"
-          echo "checksum=$(sha256sum "$bundle/SHA256SUMS" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          python3 .github/scripts/publish.py preflight
+          nix develop -c bash .github/scripts/package.sh "$RUNNER_TEMP/prepared/bundle"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: prepared
         with:
-          name: ${{ steps.patch.outputs.artifact }}
+          name: release-patch-${{ github.run_attempt }}
           path: ${{ runner.temp }}/prepared/
           if-no-files-found: error
 
   pull_request:
     name: Upload candidate and open release PR
     environment: release-pr
-    needs: preview
+    needs: prepare
     if: inputs.open_pr && github.repository_owner == 'clash-lang' && github.ref == 'refs/heads/master'
-    concurrency:
-      group: hackage
-      cancel-in-progress: false
+    concurrency: hackage
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -74,23 +60,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: ${{ needs.preview.outputs.artifact }}
+          artifact-ids: ${{ needs.prepare.outputs.artifact }}
+          digest-mismatch: error
           path: ${{ runner.temp }}/prepared
-      - name: Apply the reviewed inputs
-        run: git apply --index "$RUNNER_TEMP/prepared/release.patch"
-      - uses: haskell-actions/setup@0f8e8c99d88aeb3fbfd523f1ef2c6f762d10d64d
-        with:
-          ghc-version: '9.8.4'
-          cabal-version: '3.14.2.0'
-          cabal-update: false
+      - run: git apply --index "$RUNNER_TEMP/prepared/release.patch"
       - name: Upload candidate source and Haddocks
         env:
           HACKAGE_TOKEN: ${{ secrets.HACKAGE_CANDIDATE_TOKEN }}
-          BUNDLE_CHECKSUM: ${{ needs.preview.outputs.checksum }}
-        run: python3 .github/scripts/publish.py candidate "$RUNNER_TEMP/prepared/bundle"
-      - name: Create the branch without overwriting existing work
+        run: nix shell .#cabal -c python3 .github/scripts/publish.py candidate "$RUNNER_TEMP/prepared/bundle"
+      - name: Open the release PR
         env:
           GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN || github.token }}
         run: |
@@ -98,20 +79,19 @@ jobs:
           branch="release/v$version"
           url="https://hackage.haskell.org/package/${GITHUB_REPOSITORY#*/}-$version/candidate"
           {
-            echo "**[Inspect the Hackage candidate and Haddocks]($url)**"
+            echo "[Inspect the Hackage candidate and Haddocks]($url)" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "After merging, approve the hackage deployment in the master CI run to publish."
             echo
-            echo "After merging, approve the **hackage** deployment in the master CI run to publish and tag this release."
-            echo
-          } | tee "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
-          python3 .github/scripts/release.py notes >> "$RUNNER_TEMP/notes.md"
+            python3 .github/scripts/release.py notes
+          } > "$RUNNER_TEMP/notes.md"
           gh auth setup-git
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if git ls-remote --exit-code origin "refs/heads/$branch"; then
             git fetch origin "refs/heads/$branch"
             git diff --cached --exit-code FETCH_HEAD
           else
             test "$?" -eq 2
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git commit -m "Prepare release v$version"
             git push origin "HEAD:refs/heads/$branch"
           fi

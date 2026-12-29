@@ -2,7 +2,6 @@
 """Upload a candidate during preparation or publish after approval on master."""
 
 import gzip
-import hashlib
 import json
 import os
 import subprocess
@@ -12,9 +11,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from release import MARKER, manifest, release_notes
-
-RETRY_DELAYS = (5, 15)
+from release import manifest, release_notes
 
 
 def get(path, *, missing=False):
@@ -78,30 +75,20 @@ def cabal_upload(path, token, *, candidate, docs=False):
         args.append("--publish")
     if docs:
         args.append("--documentation")
-    attempts = len(RETRY_DELAYS) + 1
-    for attempt in range(1, attempts + 1):
-        print(f"Uploading {path.name} (attempt {attempt}/{attempts})", flush=True)
+    for attempt, delay in enumerate((5, 15, 0), 1):
+        print(f"Uploading {path.name} (attempt {attempt}/3)", flush=True)
         try:
-            result = subprocess.run([*args, str(path)], timeout=90)
+            if subprocess.run([*args, str(path)], timeout=90).returncode == 0:
+                return
         except subprocess.TimeoutExpired:
             # The exception includes the command-line token. Never print it.
-            reason = "timed out"
-        else:
-            if result.returncode == 0:
-                return
-            reason = f"exited with status {result.returncode}"
+            print("Cabal timed out.", flush=True)
 
         # Cabal can lose the response after Hackage has accepted the upload.
-        delay = RETRY_DELAYS[attempt - 1] if attempt < attempts else 0
-        when = f"in {delay}s" if delay else "now"
-        print(f"Cabal {reason}. Checking Hackage {when}.", flush=True)
-        if delay:
-            time.sleep(delay)
+        time.sleep(delay)
         if already_uploaded(path, candidate=candidate, docs=docs):
             return
-    raise ValueError(
-        f"Upload failed for {path.name} after {attempts} attempts. Re-run failed jobs with this bundle."
-    )
+    raise ValueError(f"Upload failed for {path.name}. Re-run failed jobs to retry.")
 
 
 def upload(package, version, folder, token, *, candidate):
@@ -111,13 +98,7 @@ def upload(package, version, folder, token, *, candidate):
     name = f"{package}-{version}"
     source = folder / f"{name}.tar.gz"
     docs = folder / f"{name}-docs.tar.gz"
-    checksums = "".join(
-        f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
-        for path in (source, docs)
-    )
-    if (checksums != (folder / "SHA256SUMS").read_text()
-            or hashlib.sha256(checksums.encode()).hexdigest() != os.environ["BUNDLE_CHECKSUM"]):
-        raise ValueError("Release bundle damaged")
+    subprocess.run(["sha256sum", "--check", "SHA256SUMS"], cwd=folder, check=True)
     if candidate:
         if not already_uploaded(source, candidate=True):
             cabal_upload(source, token, candidate=True)
@@ -142,8 +123,6 @@ def main():
         raise ValueError("Not the upstream package repository")
     if os.environ["GITHUB_REF"] != "refs/heads/master":
         raise ValueError("Expected master")
-    if MARKER.is_symlink() or MARKER.read_text() != version + "\n":
-        raise ValueError("Expected a release marker matching the Cabal version")
     release_notes(version)
     if action in ("preflight", "candidate"):
         if os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch":
