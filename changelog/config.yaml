@@ -1,0 +1,3 @@
+project: "clash-lang/ghc-typelits-natnormalise"
+md_pr_link: "[#{pr}]({pr_url})"
+insert_before_pattern: '^##? [0-9]'

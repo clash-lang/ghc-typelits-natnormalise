@@ -7,9 +7,6 @@ on:
         description: New Cabal version without the v prefix
         type: string
         required: true
-      notes:
-        description: Markdown body if the Unreleased section is empty
-        type: string
       open_pr:
         description: Push the release branch and open a PR on master
         type: boolean
@@ -28,14 +25,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+      - run: bash .github/scripts/install-qlog.sh
       - id: patch
         env:
           VERSION: ${{ inputs.version }}
-          RELEASE_NOTES: ${{ inputs.notes }}
         run: |
-          python3 .github/scripts/release.py prepare "$VERSION" --write > release.patch
-          git diff --check
-          python3 .github/scripts/release.py notes >> "$GITHUB_STEP_SUMMARY"
+          python3 .github/scripts/release.py prepare "$VERSION" --write >> "$GITHUB_STEP_SUMMARY"
+          git add -- .github/release-version CHANGELOG.md ./*.cabal changelog/entries
+          git diff --cached --check
+          git diff --cached --binary > release.patch
           echo "artifact=release-patch-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - name: Check Hackage and remote tags before opening a PR
         if: inputs.open_pr
@@ -65,7 +63,7 @@ jobs:
           path: ${{ runner.temp }}
       - name: Apply the reviewed inputs
         run: |
-          git apply "$RUNNER_TEMP/release.patch"
+          git apply --index "$RUNNER_TEMP/release.patch"
           python3 .github/scripts/release.py notes > "$RUNNER_TEMP/notes.md"
       - name: Create the branch without overwriting existing work
         env:
@@ -76,7 +74,6 @@ jobs:
           gh auth setup-git
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- .github/release-version CHANGELOG.md ./*.cabal
           if git ls-remote --exit-code origin "refs/heads/$branch"; then
             git fetch origin "refs/heads/$branch"
             git diff --cached --exit-code FETCH_HEAD

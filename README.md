@@ -36,3 +36,7 @@ To use the plugin, add
 ```
 
 To the header of your file.
+
+## Contributing
+
+For user-visible changes, [add a changelog entry with qlog](RELEASING.md#changelog-entries) in your PR.

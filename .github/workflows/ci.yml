@@ -25,6 +25,8 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+      - run: bash .github/scripts/install-qlog.sh
+      - run: qlog check --all
       - run: python3 -B -m unittest discover -s .github/scripts
       - id: check
         run: python3 .github/scripts/release.py check >> "$GITHUB_OUTPUT"

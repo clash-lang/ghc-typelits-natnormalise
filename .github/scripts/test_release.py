@@ -2,17 +2,17 @@
 
 import io
 import os
+import subprocess
 import tempfile
 import unittest
 from contextlib import chdir, redirect_stdout
-from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
 import release
 
 
-DAY = date(2026, 9, 19)
+QLOG_CONFIG = (Path(__file__).resolve().parents[2] / "changelog/config.yaml").read_text()
 WORKFLOW = Path(".github/workflows/haskell-ci.yml")
 
 
@@ -30,6 +30,10 @@ class ReleaseTests(unittest.TestCase):
         self.cabal = Path("ghc-typelits-extra.cabal")
         self.cabal.write_text("name: ghc-typelits-extra\nversion: 0.9\ntested-with: GHC == 9.8.4\n")
         release.LOG.write_text("# Changelog\n\n# 0.9 *May 13th 2026*\n* Old notes\n")
+        release.ENTRIES.mkdir(parents=True)
+        Path("changelog/config.yaml").write_text(QLOG_CONFIG)
+        (release.ENTRIES / ".gitkeep").touch()
+        self.entry = release.ENTRIES / "fix.md"
         self.commit()
 
     def commit(self):
@@ -51,35 +55,63 @@ class ReleaseTests(unittest.TestCase):
         self.commit()
         self.check_request("0.10", "false")
 
-    def test_only_the_release_commit_requests_publication(self):
+    def test_preview_and_collect_entries(self):
         previous = release.LOG.read_text()
-        notes = "* New feature\n* Fix #42"
-        changes = release.prepare("0.10", notes, DAY)
-        self.assertEqual(release.LOG.read_text(), previous)
-        self.assertEqual(changes[release.LOG], previous.replace(
-            "# 0.9", f"# Unreleased\n\n# 0.10 *2026-09-19*\n{notes}\n\n# 0.9"))
-        for path, content in changes.items():
-            path.write_text(content)
+        self.entry.write_text("---\nissues: [42]\n---\n# FIXED\nFix a regression.\n\nDetails.\n")
+        other = release.ENTRIES / "feature.md"
+        other.write_text("---\nprs: [23]\n---\n# ADDED\nNew feature.\n")
+        self.commit()
+        preview = release.prepare("0.10")
+        self.assertIn("## 0.10 ", preview)
+        self.assertLess(preview.index("### Added"), preview.index("### Fixed"))
+        self.assertIn("[#42]", preview)
+        self.assertIn("/issues/42)", preview)
+        self.assertIn("[#23]", preview)
+        self.assertIn("/pull/23)", preview)
+        self.assertIn("regression.\n\n  Details.", preview)
+        self.assertEqual(release.git("status", "--porcelain"), "")
+
+        release.prepare("0.10", write=True)
+        self.assertEqual(list(release.ENTRIES.iterdir()), [release.ENTRIES / ".gitkeep"])
+        self.assertTrue(release.LOG.read_text().endswith(previous[previous.index("# 0.9"):]))
+        self.assertEqual(release.release_notes("0.10"), preview.partition("\n")[2].strip())
         self.commit()
         self.check_request("0.10", "true")
-        self.assertEqual(release.release_notes("0.10"), notes)
         Path("README.md").write_text("Later change")
         self.commit()
         self.check_request("0.10", "false")
 
-    def test_promote_pending_notes(self):
-        release.LOG.write_text("## Unreleased\n* Fixed\n\n## 0.9\n* Old notes\n")
-        change = release.prepare("0.10", "", DAY)
-        self.assertEqual(change[release.LOG],
-                         "## Unreleased\n\n## 0.10 *2026-09-19*\n* Fixed\n\n## 0.9\n* Old notes\n")
-        with self.assertRaises(ValueError):
-            release.prepare("0.10", "Conflicting notes", DAY)
+    def test_new_entry_during_release_blocks_publication(self):
+        self.entry.write_text("---\nno-links: true\n---\n# FIXED\nFix.\n")
+        self.commit()
+        release.prepare("0.10", write=True)
+        self.entry.write_text("---\nno-links: true\n---\n# ADDED\nLater change.\n")
+        self.commit()
+        with self.assertRaises(subprocess.CalledProcessError):
+            release.check()
+
+    def test_refuse_uncommitted_entries(self):
+        self.entry.write_text("---\nno-links: true\n---\n# ADDED\nNew feature.\n")
+        with self.assertRaisesRegex(ValueError, "Commit changelog entries"):
+            release.prepare("0.10", write=True)
+        self.assertTrue(self.entry.exists())
+
+    def test_refuse_empty_or_invalid_entries_before_writing(self):
+        with self.assertRaisesRegex(ValueError, "No release notes"):
+            release.prepare("0.10", write=True)
+        self.entry.write_text("---\nissues: []\n---\n# FIXED\nFix.\n")
+        self.commit()
+        with self.assertRaises(subprocess.CalledProcessError):
+            release.prepare("0.10", write=True)
+        self.assertEqual(release.git("status", "--porcelain"), "")
 
     def test_refuse_invalid_drafts(self):
-        for version, notes in [("0.9", "Old"), ("0.8", "Older"), ("v1.0", "Tag"),
-                               ("0.010", "Invalid"), ("0.10", ""), ("0.10", "## 0.11")]:
-            with self.subTest(version=version, notes=notes), self.assertRaises(ValueError):
-                release.prepare(version, notes, DAY)
+        for version in ("0.9", "0.8", "v1.0", "0.010"):
+            with self.subTest(version=version), self.assertRaises(ValueError):
+                release.prepare(version)
+        release.LOG.write_text("## Unreleased\n* Pending\n\n## 0.9\n* Old notes\n")
+        with self.assertRaises(ValueError):
+            release.prepare("0.10")
 
     def test_refuse_marker_without_matching_bump(self):
         for version in ("0.10", "0.9"):

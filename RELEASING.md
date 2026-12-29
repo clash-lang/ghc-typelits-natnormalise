@@ -1,15 +1,31 @@
 # Releasing a GHC TypeLits plugin
 
+## Changelog entries
+
+For each user-visible change, run `qlog entry` and commit the new Markdown file in `changelog/entries/` with your PR. [QBayLogic's qlog](https://github.com/QBayLogic/qlog) groups entries by category and adds issue and PR links. The release workflow maintains `CHANGELOG.md`.
+
+Install the same revision as CI with `bash .github/scripts/install-qlog.sh` (requires [pipx](https://pipx.pypa.io/) and Python 3.11+). You can also write an entry by hand, for example `changelog/entries/fix-regression.md` with the following content.
+
+```markdown
+---
+issues: [42]
+---
+# FIXED
+Fixed a regression in the solver.
+```
+
+Replace `42` with the issue number, use `prs: [123]` for a pull request, or use `no-links: true` when neither applies. Run `qlog check --all` to validate entries locally. CI runs the same check without needing a GitHub token. A PR can have no entries, but a release needs at least one.
+
 ## Release from GitHub Actions
 
-1. On `master`, add the release notes under the top `Unreleased` heading. If there are no pending notes, enter a Markdown body in the workflow instead.
-2. Select **Actions → Prepare release → Run workflow** on `master`. Enter a higher Cabal version without the `v` prefix. Leave `open_pr` unchecked for a downloadable patch, or check it to verify the remote tag and Hackage version and open a PR.
-3. Review the version, release notes and `.github/release-version` in the `release/vVERSION` PR. Check **All jobs finished** and the source and documentation archives. Merge with a merge commit or squash. Keep the marker and version bump together.
+1. Select **Actions → Prepare release → Run workflow** on `master`. Enter a higher Cabal version without the `v` prefix. Leave `open_pr` unchecked for a downloadable patch, or check it to verify the remote tag and Hackage version and open a PR.
+2. Review the `release/vVERSION` PR. It collects the qlog entries into `CHANGELOG.md`, removes those entries, bumps the Cabal version and updates `.github/release-version`. If new entries arrive before merge, include them in the release and rerun CI.
+3. Check **All jobs finished** and the source and documentation archives. Merge with a merge commit or squash. Keep the marker and version bump together.
 4. After the merged commit passes CI, review the **hackage** deployment and approve publication. The workflow uploads both archives, then creates the `vVERSION` tag and GitHub release at that exact commit with the changelog text.
 
 The default preview writes only a workflow artifact. Pull requests, tag creation, version-only edits and manual CI runs cannot publish. A release requires a change to the marker and a matching version increase in the same commit on the upstream `master` branch. Do not delete the marker after release.
 
-For a CLI preview, run `gh workflow run prepare-release.yml --ref master -f version=VERSION` with the proposed version. Add `-f notes='* Change description'` if needed and `-F open_pr=true` to open a PR.
+For a CLI preview, run `gh workflow run prepare-release.yml --ref master -f version=VERSION` with the proposed version. Add `-F open_pr=true` to open a PR.
 
 ## One-time setup per upstream repository
 
@@ -28,7 +44,7 @@ Choose **Re-run failed jobs** on the original CI run. The build retains the arch
 
 ## Local checks
 
-With Python 3.11+ and Git, run these from the repository root. Supply `--notes '...'` if there is no pending entry. The preview prints a diff. Add `--write` to update the three release files locally.
+With Python 3.11+, Git and qlog on your path, run these from the repository root. The preview prints the proposed changelog section without modifying files. Once the entries are committed, add `--write` to update the release files and remove collected entries locally.
 
 ```sh
 python3 .github/scripts/release.py prepare VERSION
