@@ -12,7 +12,8 @@ out=$3
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 
-cabal sdist "$package" --output-dir="$work"
+# Each plugin has a single package. A bare name can select its library.
+cabal sdist all --output-dir="$work"
 tar -xzf "$work/$id.tar.gz" -C "$work"
 cmp "$package.cabal" "$work/$id/$package.cabal"
 cd "$work/$id"

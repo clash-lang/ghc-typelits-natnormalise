@@ -8,7 +8,7 @@ on:
         type: string
         required: true
       open_pr:
-        description: Push the release branch and open a PR on master
+        description: Upload a public Hackage candidate and open a release PR
         type: boolean
         default: false
 
@@ -21,6 +21,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       artifact: ${{ steps.patch.outputs.artifact }}
+      checksum: ${{ steps.build.outputs.checksum }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -33,22 +34,38 @@ jobs:
           nix shell .#qlog -c python3 .github/scripts/release.py prepare "$VERSION" --write >> "$GITHUB_STEP_SUMMARY"
           git add -- .github/release-version CHANGELOG.md ./*.cabal changelog/entries
           git diff --cached --check
-          git diff --cached --binary > release.patch
+          mkdir "$RUNNER_TEMP/prepared"
+          git diff --cached --binary > "$RUNNER_TEMP/prepared/release.patch"
           echo "artifact=release-patch-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
       - name: Check Hackage and remote tags before opening a PR
         if: inputs.open_pr
         run: python3 .github/scripts/publish.py preflight
+      - uses: haskell-actions/setup@0f8e8c99d88aeb3fbfd523f1ef2c6f762d10d64d
+        if: inputs.open_pr
+        with:
+          ghc-version: '9.8.4'
+          cabal-version: '3.14.2.0'
+      - name: Build and test the candidate without upload credentials
+        id: build
+        if: inputs.open_pr
+        run: |
+          bundle="$RUNNER_TEMP/prepared/bundle"
+          bash .github/scripts/package.sh "${GITHUB_REPOSITORY#*/}" "$(cat .github/release-version)" "$bundle"
+          echo "checksum=$(sha256sum "$bundle/SHA256SUMS" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ steps.patch.outputs.artifact }}
-          path: release.patch
+          path: ${{ runner.temp }}/prepared/
           if-no-files-found: error
 
   pull_request:
-    name: Open release PR
+    name: Upload candidate and open release PR
     environment: release-pr
     needs: preview
     if: inputs.open_pr && github.repository_owner == 'clash-lang' && github.ref == 'refs/heads/master'
+    concurrency:
+      group: hackage
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -60,17 +77,33 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: ${{ needs.preview.outputs.artifact }}
-          path: ${{ runner.temp }}
+          path: ${{ runner.temp }}/prepared
       - name: Apply the reviewed inputs
-        run: |
-          git apply --index "$RUNNER_TEMP/release.patch"
-          python3 .github/scripts/release.py notes > "$RUNNER_TEMP/notes.md"
+        run: git apply --index "$RUNNER_TEMP/prepared/release.patch"
+      - uses: haskell-actions/setup@0f8e8c99d88aeb3fbfd523f1ef2c6f762d10d64d
+        with:
+          ghc-version: '9.8.4'
+          cabal-version: '3.14.2.0'
+          cabal-update: false
+      - name: Upload candidate source and Haddocks
+        env:
+          HACKAGE_TOKEN: ${{ secrets.HACKAGE_CANDIDATE_TOKEN }}
+          BUNDLE_CHECKSUM: ${{ needs.preview.outputs.checksum }}
+        run: python3 .github/scripts/publish.py candidate "$RUNNER_TEMP/prepared/bundle"
       - name: Create the branch without overwriting existing work
         env:
           GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN || github.token }}
         run: |
           version=$(cat .github/release-version)
           branch="release/v$version"
+          url="https://hackage.haskell.org/package/${GITHUB_REPOSITORY#*/}-$version/candidate"
+          {
+            echo "**[Inspect the Hackage candidate and Haddocks]($url)**"
+            echo
+            echo "After merging, approve the **hackage** deployment in the master CI run to publish and tag this release."
+            echo
+          } | tee "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
+          python3 .github/scripts/release.py notes >> "$RUNNER_TEMP/notes.md"
           gh auth setup-git
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

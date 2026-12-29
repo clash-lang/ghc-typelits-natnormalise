@@ -54,6 +54,10 @@ jobs:
         run: |
           bash .github/scripts/package.sh "$PACKAGE" "$VERSION" "$RUNNER_TEMP/bundle"
           cd "$RUNNER_TEMP/bundle" || exit 1
+          if [[ $GITHUB_EVENT_NAME == pull_request && $GITHUB_HEAD_REF == "release/v$VERSION" ]]; then
+            id="$PACKAGE-$VERSION"
+            curl -fsSL --retry 2 -H 'Cache-Control: no-cache' "https://hackage.haskell.org/package/$id/candidate/$id.tar.gz" | cmp - "$id.tar.gz"
+          fi
           echo "artifact=$PACKAGE-$VERSION-$GITHUB_SHA-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
           echo "checksum=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
@@ -86,13 +90,15 @@ jobs:
           esac
 
   publish:
-    name: Publish to Hackage
+    name: Release v${{ needs.metadata.outputs.version }} to Hackage
     needs: [all, metadata, package]
     if: >-
       github.event_name == 'push' && github.ref == 'refs/heads/master' &&
       github.repository == format('clash-lang/{0}', needs.metadata.outputs.package) &&
       needs.metadata.outputs.requested == 'true' && vars.HACKAGE_PUBLISH == 'true'
-    environment: hackage
+    environment:
+      name: hackage
+      url: https://hackage.haskell.org/package/${{ needs.metadata.outputs.package }}-${{ needs.metadata.outputs.version }}/candidate
     concurrency:
       group: hackage
       cancel-in-progress: false
@@ -111,14 +117,10 @@ jobs:
         with:
           name: ${{ needs.package.outputs.artifact }}
           path: ${{ runner.temp }}/bundle
-      - name: Verify the build job's checksum
-        working-directory: ${{ runner.temp }}/bundle
-        env:
-          CHECKSUM: ${{ needs.package.outputs.checksum }}
-        run: printf '%s  SHA256SUMS\n' "$CHECKSUM" | sha256sum --check
-      - name: Upload missing source and documentation
+      - name: Verify the candidate and publish the tested archives
         env:
           HACKAGE_TOKEN: ${{ secrets.HACKAGE_TOKEN }}
+          BUNDLE_CHECKSUM: ${{ needs.package.outputs.checksum }}
         run: python3 .github/scripts/publish.py upload "$RUNNER_TEMP/bundle"
 
   release:

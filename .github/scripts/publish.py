@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check external state before a release. Only 'upload' can write to Hackage."""
+"""Upload a candidate during preparation or publish after approval on master."""
 
 import gzip
 import hashlib
@@ -52,9 +52,11 @@ def published(package, version):
     return version in versions
 
 
-def already_uploaded(path, *, docs=False, missing=True):
+def already_uploaded(path, *, candidate, docs=False, missing=True):
     """Only an explicit 404 can authorize a retry after an ambiguous failure."""
     name = path.name.removesuffix("-docs.tar.gz" if docs else ".tar.gz")
+    if candidate:
+        name += "/candidate"
     remote = get(f"{name}/{'docs.tar' if docs else path.name}", missing=missing)
     if remote is None:
         return False
@@ -66,12 +68,14 @@ def already_uploaded(path, *, docs=False, missing=True):
         expected = gzip.decompress(expected)
     if remote != expected:
         raise ValueError(f"Hackage content differs for {path.name}. Inspect before continuing.")
-    print(f"{path.name} already published and identical.")
+    print(f"{path.name} already uploaded and identical.")
     return True
 
 
-def cabal_upload(path, token, *, docs=False):
-    args = ["cabal", "upload", "--publish", f"--token={token}"]
+def cabal_upload(path, token, *, candidate, docs=False):
+    args = ["cabal", "upload", f"--token={token}"]
+    if not candidate:
+        args.append("--publish")
     if docs:
         args.append("--documentation")
     attempts = len(RETRY_DELAYS) + 1
@@ -93,16 +97,17 @@ def cabal_upload(path, token, *, docs=False):
         print(f"Cabal {reason}. Checking Hackage {when}.", flush=True)
         if delay:
             time.sleep(delay)
-        if already_uploaded(path, docs=docs):
+        if already_uploaded(path, candidate=candidate, docs=docs):
             return
     raise ValueError(
         f"Upload failed for {path.name} after {attempts} attempts. Re-run failed jobs with this bundle."
     )
 
 
-def upload(package, version, folder, token):
+def upload(package, version, folder, token, *, candidate):
     if not token:
-        raise ValueError("Missing environment secret HACKAGE_TOKEN")
+        secret = "HACKAGE_CANDIDATE_TOKEN" if candidate else "HACKAGE_TOKEN"
+        raise ValueError(f"Missing environment secret {secret}")
     name = f"{package}-{version}"
     source = folder / f"{name}.tar.gz"
     docs = folder / f"{name}-docs.tar.gz"
@@ -110,15 +115,22 @@ def upload(package, version, folder, token):
         f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
         for path in (source, docs)
     )
-    if checksums != (folder / "SHA256SUMS").read_text():
+    if (checksums != (folder / "SHA256SUMS").read_text()
+            or hashlib.sha256(checksums.encode()).hexdigest() != os.environ["BUNDLE_CHECKSUM"]):
         raise ValueError("Release bundle damaged")
-    if published(package, version):
-        already_uploaded(source, missing=False)
-        if already_uploaded(docs, docs=True):
-            return
+    if candidate:
+        if not already_uploaded(source, candidate=True):
+            cabal_upload(source, token, candidate=True)
+    elif published(package, version):
+        # Publishing the source removes its candidate, even if docs still need a retry.
+        already_uploaded(source, candidate=False, missing=False)
     else:
-        cabal_upload(source, token)
-    cabal_upload(docs, token, docs=True)
+        # Never publish a different source archive from the one reviewers inspected.
+        if not already_uploaded(source, candidate=True):
+            raise ValueError(f"Missing candidate for {name}. Run Prepare release before publishing.")
+        cabal_upload(source, token, candidate=False)
+    if not already_uploaded(docs, candidate=candidate, docs=True):
+        cabal_upload(docs, token, candidate=candidate, docs=True)
 
 
 def main():
@@ -133,7 +145,9 @@ def main():
     if MARKER.is_symlink() or MARKER.read_text() != version + "\n":
         raise ValueError("Expected a release marker matching the Cabal version")
     release_notes(version)
-    if action == "preflight":
+    if action in ("preflight", "candidate"):
+        if os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch":
+            raise ValueError("Only Prepare release can upload a candidate")
         check_tag(package, version, resume=False)
         if published(package, version):
             raise ValueError(f"{package}-{version} already exists on Hackage")
@@ -141,11 +155,11 @@ def main():
         if os.environ["GITHUB_EVENT_NAME"] != "push":
             raise ValueError("Only a push can publish")
         check_tag(package, version, resume=True)
-        if action == "upload":
-            folder, = args
-            upload(package, version, Path(folder), token)
     else:
-        raise ValueError("Expected preflight, upload DIR or check-tag")
+        raise ValueError("Expected preflight, candidate DIR, upload DIR or check-tag")
+    if action in ("candidate", "upload"):
+        folder, = args
+        upload(package, version, Path(folder), token, candidate=action == "candidate")
 
 
 if __name__ == "__main__":
