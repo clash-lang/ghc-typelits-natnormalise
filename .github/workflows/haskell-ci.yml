@@ -4,7 +4,7 @@
 #
 # To regenerate the script (for example after adjusting tested-with) run
 #
-#   haskell-ci regenerate
+#   bash .github/scripts/regenerate-ci.sh
 #
 # For more information, see https://github.com/haskell-CI/haskell-ci
 #
@@ -13,9 +13,7 @@
 # REGENDATA ("0.19.20250605",["github","ghc-typelits-natnormalise.cabal"])
 #
 name: Haskell-CI
-on:
-  - push
-  - pull_request
+on: workflow_call
 jobs:
   linux:
     name: Haskell-CI - Linux - ${{ matrix.compiler }}
