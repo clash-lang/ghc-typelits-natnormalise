@@ -35,6 +35,5 @@ After reviewers are in place, set the repository variable `HACKAGE_PUBLISH=true`
 - Validate the project with `nix run .#clash-release -- check`.
 - From a clean checkout with a committed changelog entry, preview the version bump and notes with `nix develop -c clash-release prepare VERSION --dry-run`.
 - Inside `nix develop`, run `cabal update` and then `clash-release bundle ./bundle` to test the staged source distribution and build Haddocks locally.
-- After changing `tested-with`, run `python3 .github/scripts/regenerate-ci.py` with the haskell-ci version recorded in the workflow. CI checks the matrix on every PR and push to `master`.
 
 When updating `clash-release`, run `nix flake update clash-release` and pin all three `uses:` references in `.github/workflows/` to the same revision as `flake.lock`.

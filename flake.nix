@@ -16,7 +16,7 @@
         compilers = [ "ghc948" "ghc967" "ghc984" "ghc9103" "ghc9124" "ghc9142" ];
         shells = pkgs.lib.genAttrs compilers (ghc: pkgs.mkShell {
           packages = with pkgs; [
-            haskell.compiler.${ghc} cabal-install git gh python3
+            haskell.compiler.${ghc} cabal-install git gh
             qlog.packages.${system}.default release
           ];
         });
