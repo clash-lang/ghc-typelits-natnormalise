@@ -36,10 +36,10 @@ def manifest():
 def release_notes(version):
     log = LOG.read_text()
     headings = list(HEADING.finditer(log))
-    if (not headings or headings[0][1] != version
-            or sum(h[1] == version for h in headings) != 1
-            or any(h[1].lower() == "unreleased" for h in headings)):
-        raise ValueError("Expected one matching release at the top of CHANGELOG.md")
+    if any(h[1].lower() == "unreleased" for h in headings):
+        raise ValueError("Move Unreleased notes to changelog/entries/ with qlog entry")
+    if not headings or headings[0][1] != version or sum(h[1] == version for h in headings) != 1:
+        raise ValueError(f"Expected one release for {version} at the top of CHANGELOG.md")
     end = headings[1].start() if len(headings) > 1 else len(log)
     notes = log[headings[0].end():end].strip()
     if not notes:
@@ -78,12 +78,14 @@ def check():
 
     # HEAD^1 is the base of a PR merge ref, squash commit or merge commit.
     old, = CABAL.findall(git("show", f"HEAD^1:{path}"))
-    if old == version or not git("diff", "--name-only", "HEAD^1", "HEAD", "--", LOG):
+    release_notes(version)
+    if old == version:
         subprocess.run(["qlog", "check", "--all"], check=True, stdout=sys.stderr)
         return
     if version_key(version) <= version_key(old):
         raise ValueError("A release must increase the Cabal version")
-    release_notes(version)
+    if not git("diff", "--name-only", "HEAD^1", "HEAD", "--", LOG):
+        raise ValueError("Update CHANGELOG.md with the Cabal version")
     subprocess.run(["qlog", "clean"], check=True, stdout=sys.stderr)
     print(f"version={version}")
 

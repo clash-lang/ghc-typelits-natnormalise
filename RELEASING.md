@@ -6,7 +6,7 @@
 
 ## Changelog entries
 
-For user-visible changes, run `nix develop`, then [`qlog entry`](https://github.com/QBayLogic/qlog). Commit the new file in `changelog/entries/` with your PR. Check entries with `qlog check --all`. A release needs at least one entry. The workflow collects them into `CHANGELOG.md`.
+For user-visible changes, run `nix develop`, then [`qlog entry`](https://github.com/QBayLogic/qlog). Commit the new file in `changelog/entries/` with your PR. Check entries with `qlog check --all`. A release needs at least one entry. The workflow collects them into `CHANGELOG.md`. Keep the latest heading in sync with the Cabal version and put unreleased changes in qlog entries.
 
 ## One-time setup
 

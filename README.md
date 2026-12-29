@@ -1,6 +1,6 @@
 # ghc-typelits-natnormalise
 
-[![Build Status](https://github.com/clash-lang/ghc-typelits-natnormalise/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/clash-lang/ghc-typelits-natnormalise/actions)
+[![Build Status](https://github.com/clash-lang/ghc-typelits-natnormalise/actions/workflows/haskell-ci.yml/badge.svg?branch=master)](https://github.com/clash-lang/ghc-typelits-natnormalise/actions)
 [![Hackage](https://img.shields.io/hackage/v/ghc-typelits-natnormalise.svg)](https://hackage.haskell.org/package/ghc-typelits-natnormalise)
 
 A type checker plugin for GHC that can solve _equalities_ and _inequalities_
