@@ -63,9 +63,11 @@ jobs:
       pull-requests: write
     env:
       VERSION: ${{ inputs.version }}
+      BOT_EMAIL: '41898282+github-actions[bot]@users.noreply.github.com'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -88,8 +90,10 @@ jobs:
             current=$(git ls-remote origin "${ref}" | cut -f1)
             if [[ -n ${current} ]]; then
               git fetch origin "${ref}"
-              author=$(git log -1 --format=%ae "${current}")
-              if [[ ${author} != '41898282+github-actions[bot]@users.noreply.github.com' ]]; then
+              # A manual amend preserves the original author, but changes the committer.
+              identity=$(git log -1 --format='%ae %ce' "${current}")
+              commits=$(git rev-list --count "HEAD..${current}")
+              if [[ ${commits} != 1 || ${identity} != "${BOT_EMAIL} ${BOT_EMAIL}" ]]; then
                 echo "Release branch has manual edits. Save them on master before replacing the branch."
                 exit 1
               fi
@@ -124,7 +128,7 @@ jobs:
           } >> "${RUNNER_TEMP}/notes.md"
           gh auth setup-git
           git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.email "${BOT_EMAIL}"
           git commit -m "Prepare release v${VERSION}"
           git push --force-with-lease="refs/heads/${branch}:${PREVIOUS}" origin "HEAD:refs/heads/${branch}"
           existing=$(gh pr list --head "${branch}" --base master --json number,isCrossRepository --jq 'map(select(.isCrossRepository == false))[0].number // empty')
