@@ -20,6 +20,8 @@ For a CLI preview, run `gh workflow run prepare-release.yml --ref master -f vers
 
 ## Retry a failed release
 
+CI gives each `cabal upload` three attempts, with a 90-second timeout per attempt. After a failure it waits 5 seconds before the first retry and 15 seconds before the second. Before resending an archive, it checks Hackage. Matching content counts as success, including after the last attempt. Only a missing archive is retried. A documentation retry never resends the source.
+
 If **Prepare release** pushed the branch but could not open the PR, correct the permissions and rerun only the failed job. It reuses the saved patch and refuses to overwrite an existing branch with different content.
 
 Choose **Re-run failed jobs** on the original CI run. The build retains the archives and their SHA-256 checksums for 30 days. The publisher checks the build's checksum and compares any existing [Hackage files](https://hackage.haskell.org/api) with the retained bundle. It skips matching uploads and stops on conflicting files, unexpected server responses or a tag at another commit. If only GitHub release creation failed, rerun that job. If the bundle expired or Hackage differs, inspect the remote state before taking further action. Never move a published tag.

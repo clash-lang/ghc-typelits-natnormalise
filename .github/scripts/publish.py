@@ -7,11 +7,14 @@ import json
 import os
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 from release import MARKER, manifest, release_notes
+
+RETRY_DELAYS = (5, 15)
 
 
 def get(path, *, missing=False):
@@ -49,14 +52,52 @@ def published(package, version):
     return version in versions
 
 
+def already_uploaded(path, *, docs=False, missing=True):
+    """Only an explicit 404 can authorize a retry after an ambiguous failure."""
+    name = path.name.removesuffix("-docs.tar.gz" if docs else ".tar.gz")
+    remote = get(f"{name}/{'docs.tar' if docs else path.name}", missing=missing)
+    if remote is None:
+        return False
+    expected = path.read_bytes()
+    if docs:
+        # Hackage can serve the documentation tar with or without gzip.
+        if remote.startswith(b"\x1f\x8b"):
+            remote = gzip.decompress(remote)
+        expected = gzip.decompress(expected)
+    if remote != expected:
+        raise ValueError(f"Hackage content differs for {path.name}. Inspect before continuing.")
+    print(f"{path.name} already published and identical.")
+    return True
+
+
 def cabal_upload(path, token, *, docs=False):
-    # Avoid a CalledProcessError traceback containing the command-line token.
     args = ["cabal", "upload", "--publish", f"--token={token}"]
     if docs:
         args.append("--documentation")
-    result = subprocess.run([*args, str(path)])
-    if result.returncode:
-        raise ValueError(f"Upload failed for {path.name}. Re-run failed jobs with this bundle.")
+    attempts = len(RETRY_DELAYS) + 1
+    for attempt in range(1, attempts + 1):
+        print(f"Uploading {path.name} (attempt {attempt}/{attempts})", flush=True)
+        try:
+            result = subprocess.run([*args, str(path)], timeout=90)
+        except subprocess.TimeoutExpired:
+            # The exception includes the command-line token. Never print it.
+            reason = "timed out"
+        else:
+            if result.returncode == 0:
+                return
+            reason = f"exited with status {result.returncode}"
+
+        # Cabal can lose the response after Hackage has accepted the upload.
+        delay = RETRY_DELAYS[attempt - 1] if attempt < attempts else 0
+        when = f"in {delay}s" if delay else "now"
+        print(f"Cabal {reason}. Checking Hackage {when}.", flush=True)
+        if delay:
+            time.sleep(delay)
+        if already_uploaded(path, docs=docs):
+            return
+    raise ValueError(
+        f"Upload failed for {path.name} after {attempts} attempts. Re-run failed jobs with this bundle."
+    )
 
 
 def upload(package, version, folder, token):
@@ -72,16 +113,8 @@ def upload(package, version, folder, token):
     if checksums != (folder / "SHA256SUMS").read_text():
         raise ValueError("Release bundle damaged")
     if published(package, version):
-        if get(f"{name}/{source.name}") != source.read_bytes():
-            raise ValueError("Hackage source differs. Never retry with a rebuilt archive.")
-        print("Source already published and identical.")
-        existing = get(f"{name}/docs.tar", missing=True)
-        if existing is not None:
-            if existing.startswith(b"\x1f\x8b"):
-                existing = gzip.decompress(existing)
-            if existing != gzip.decompress(docs.read_bytes()):
-                raise ValueError("Hackage documentation differs. Inspect before continuing.")
-            print("Documentation already published and identical.")
+        already_uploaded(source, missing=False)
+        if already_uploaded(docs, docs=True):
             return
     else:
         cabal_upload(source, token)

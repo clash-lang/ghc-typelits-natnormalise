@@ -2,13 +2,19 @@
 
 import gzip
 import hashlib
+import io
 import os
+import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import call, patch
 
 import publish
+
+OK = subprocess.CompletedProcess([], 0)
+FAILED = subprocess.CompletedProcess([], 1)
 
 
 class PublishTests(unittest.TestCase):
@@ -23,7 +29,11 @@ class PublishTests(unittest.TestCase):
             for p in (self.source, self.docs)
         ))
         self.get = self.enterContext(patch.object(publish, "get"))
-        self.send = self.enterContext(patch.object(publish, "cabal_upload"))
+        self.send = self.enterContext(patch("publish.subprocess.run", return_value=OK))
+        self.sleep = self.enterContext(patch("publish.time.sleep"))
+        args = ["cabal", "upload", "--publish", "--token=dummy"]
+        self.source_call = call([*args, str(self.source)], timeout=90)
+        self.docs_call = call([*args, "--documentation", str(self.docs)], timeout=90)
 
     def attempt(self, *responses):
         self.get.side_effect = responses
@@ -31,13 +41,49 @@ class PublishTests(unittest.TestCase):
 
     def test_new_release(self):
         self.attempt(b'{"0.8.3":"normal"}')
-        self.assertEqual(self.send.call_args_list, [
-            call(self.source, "dummy"), call(self.docs, "dummy", docs=True),
-        ])
+        self.assertEqual(self.send.call_args_list, [self.source_call, self.docs_call])
+        self.sleep.assert_not_called()
 
     def test_resume_after_source_upload(self):
         self.attempt(b'{"0.8.4":"normal"}', b"source", None)
-        self.send.assert_called_once_with(self.docs, "dummy", docs=True)
+        self.assertEqual(self.send.call_args_list, [self.docs_call])
+
+    def test_independent_retries_for_both_archives(self):
+        self.send.side_effect = [FAILED, FAILED, OK, FAILED, FAILED, OK]
+        self.attempt(b'{"0.8.3":"normal"}', None, None, None, None)
+        self.assertEqual(self.send.call_args_list, [self.source_call] * 3 + [self.docs_call] * 3)
+        self.assertEqual(self.sleep.call_args_list, [call(5), call(15)] * 2)
+        self.assertEqual(self.get.call_args_list[1:], [
+            call(f"ghc-typelits-knownnat-0.8.4/{self.source.name}", missing=True),
+        ] * 2 + [call("ghc-typelits-knownnat-0.8.4/docs.tar", missing=True)] * 2)
+
+    def test_lost_responses_do_not_duplicate_uploads_or_log_token(self):
+        self.send.side_effect = [subprocess.TimeoutExpired(["cabal", "--token=dummy"], 90), FAILED]
+        with redirect_stdout(io.StringIO()) as output:
+            self.attempt(b'{"0.8.3":"normal"}', b"source", b"docs")
+        self.assertNotIn("dummy", output.getvalue())
+        self.assertEqual(self.send.call_args_list, [self.source_call, self.docs_call])
+
+    def test_reconcile_after_last_documentation_attempt(self):
+        self.send.side_effect = [OK, FAILED, FAILED, FAILED]
+        self.attempt(b'{"0.8.3":"normal"}', None, None, self.docs.read_bytes())
+        self.assertEqual(self.send.call_args_list, [self.source_call] + [self.docs_call] * 3)
+        self.assertEqual(self.sleep.call_args_list, [call(5), call(15)])
+
+    def test_stop_after_three_failed_source_uploads(self):
+        self.send.return_value = FAILED
+        with self.assertRaisesRegex(ValueError, "after 3 attempts"):
+            self.attempt(b'{"0.8.3":"normal"}', None, None, None)
+        self.assertEqual(self.send.call_args_list, [self.source_call] * 3)
+        self.assertEqual(self.sleep.call_args_list, [call(5), call(15)])
+
+    def test_do_not_retry_on_conflict_or_inconclusive_check(self):
+        self.send.return_value = FAILED
+        for reply in (b"different", TimeoutError()):
+            with self.subTest(reply=reply), self.assertRaises((ValueError, TimeoutError)):
+                self.attempt(b'{"0.8.3":"normal"}', reply)
+            self.assertEqual(self.send.call_args_list, [self.source_call])
+            self.send.reset_mock()
 
     def test_completed_release(self):
         for docs in (b"docs", self.docs.read_bytes()):
