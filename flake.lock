@@ -1,5 +1,29 @@
 {
   "nodes": {
+    "clash-release": {
+      "inputs": {
+        "flake-utils": [
+          "flake-utils"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "qlog": "qlog"
+      },
+      "locked": {
+        "lastModified": 1798581438,
+        "narHash": "sha256-0FyKKiJBww0KU//3xWjApKFp29BMojhBs1QekVZwN7w=",
+        "owner": "clash-lang",
+        "repo": "clash-release",
+        "rev": "260a7f7a6125cafd0c729c4f4004c5f8c317f8ce",
+        "type": "github"
+      },
+      "original": {
+        "owner": "clash-lang",
+        "repo": "clash-release",
+        "type": "github"
+      }
+    },
     "flake-utils": {
       "inputs": {
         "systems": "systems"
@@ -37,9 +61,11 @@
     "qlog": {
       "inputs": {
         "flake-utils": [
+          "clash-release",
           "flake-utils"
         ],
         "nixpkgs": [
+          "clash-release",
           "nixpkgs"
         ]
       },
@@ -59,9 +85,13 @@
     },
     "root": {
       "inputs": {
+        "clash-release": "clash-release",
         "flake-utils": "flake-utils",
         "nixpkgs": "nixpkgs",
-        "qlog": "qlog"
+        "qlog": [
+          "clash-release",
+          "qlog"
+        ]
       }
     },
     "systems": {

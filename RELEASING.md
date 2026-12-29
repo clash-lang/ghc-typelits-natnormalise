@@ -8,7 +8,7 @@
 
 Run `nix develop`, then [`qlog entry`](https://github.com/QBayLogic/qlog). Commit the new file in `changelog/entries/` with your PR. Check entries with `qlog check --all`. A new release needs at least one entry.
 
-The workflow collects entries into `CHANGELOG.md` and increments the Cabal version. From `0.8.4`, choose `0.8.5` for a minor release or `0.9.0` for a major release.
+The workflow collects entries into `CHANGELOG.md` and increments the Cabal version. From `0.9.7`, choose `0.9.8` for a minor release or `0.10.0` for a major release.
 
 ## One-time setup
 
@@ -28,10 +28,13 @@ After reviewers are in place, set the repository variable `HACKAGE_PUBLISH=true`
 - **Already on master, still unpublished** — Run **Open release PR** with the current version. It keeps the existing notes and date, refreshes the candidate, and runs CI on that commit. Review the candidate link in the run summary, then approve the `hackage` deployment in that run.
 - **Upload or tagging interrupted** — Choose **Re-run failed jobs** on the original run. CI retains the merged build for 30 days. It skips matching published files, compares Haddocks by file contents and stops on conflicting published files or tags.
 
-Each Cabal upload gets up to three attempts with a 90-second timeout and waits of 5 and 15 seconds. CI checks Hackage before resending. The published source must match the candidate byte for byte. CI builds the final Haddocks from the merged commit.
+[clash-release](https://github.com/clash-lang/clash-release#uploads-and-recovery) makes up to three attempts per Cabal upload. It checks Hackage before retrying.
 
 ## Local checks
 
-- Preview notes with `nix develop -c qlog collect --version VERSION`.
-- Run `cabal update` inside `nix develop`, then `bash .github/scripts/package.sh bundle` to test the unpacked source and build Haddocks in a fresh output directory.
-- After changing `tested-with`, run `python3 .github/scripts/regenerate-ci.py` with the haskell-ci version recorded in the workflow. CI runs `python3 .github/scripts/regenerate-ci.py --check` on every PR and push to `master`.
+- Validate the project with `nix run .#clash-release -- check`.
+- From a clean checkout with a committed changelog entry, preview the version bump and notes with `nix develop -c clash-release prepare VERSION --dry-run`.
+- Inside `nix develop`, run `cabal update` and then `clash-release bundle ./bundle` to test the staged source distribution and build Haddocks locally.
+- After changing `tested-with`, run `python3 .github/scripts/regenerate-ci.py` with the haskell-ci version recorded in the workflow. CI checks the matrix on every PR and push to `master`.
+
+When updating `clash-release`, run `nix flake update clash-release` and pin all three `uses:` references in `.github/workflows/` to the same revision as `flake.lock`.

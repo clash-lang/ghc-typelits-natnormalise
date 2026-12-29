@@ -39,7 +39,8 @@ To the header of your file.
 
 ## Contributing
 
-Run `nix develop` for GHC 9.8.4, Cabal and qlog. To switch GHC, use
+Run `nix develop` for GHC 9.8.4, Cabal, qlog and
+[`clash-release`](https://github.com/clash-lang/clash-release). To switch GHC, use
 `nix develop .#ghc9103`. Available shells are `ghc948`, `ghc967`, `ghc984`,
 `ghc9103`, `ghc9124` and `ghc9142`.
 
