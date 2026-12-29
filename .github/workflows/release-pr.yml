@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version to upload as a public Hackage candidate (without v)
+        description: Next minor or major version, or the current unpublished version to recover
         type: string
         required: true
 
@@ -17,23 +17,34 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       artifact: ${{ steps.prepared.outputs.artifact-id }}
+      recover: ${{ steps.patch.outputs.recover }}
+      previous: ${{ steps.patch.outputs.previous }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
-      - name: Collect qlog entries and bump the version
+      - name: Prepare the release or recover the current version
+        id: patch
         env:
           VERSION: ${{ inputs.version }}
+        shell: bash
         run: |
-          nix shell .#qlog -c python3 .github/scripts/release.py bump "$VERSION" >> "$GITHUB_STEP_SUMMARY"
+          nix shell .#qlog -c python3 .github/scripts/release.py bump "${VERSION}" >> "${GITHUB_STEP_SUMMARY}"
           git diff --check
-          mkdir "$RUNNER_TEMP/prepared"
-          git diff --binary -- CHANGELOG.md ./*.cabal changelog/entries > "$RUNNER_TEMP/prepared/release.patch"
+          mkdir "${RUNNER_TEMP}/prepared"
+          patch="${RUNNER_TEMP}/prepared/release.patch"
+          git diff --binary -- CHANGELOG.md ./*.cabal changelog/entries > "${patch}"
+          if [[ -s ${patch} ]]; then
+            previous=$(git ls-remote origin "refs/heads/release/v${VERSION}" | cut -f1)
+            echo "previous=${previous}" >> "${GITHUB_OUTPUT}"
+          else
+            echo "recover=${VERSION}" >> "${GITHUB_OUTPUT}"
+          fi
       - name: Build and test the candidate
         run: |
           python3 .github/scripts/publish.py preflight
-          nix develop -c bash .github/scripts/package.sh "$RUNNER_TEMP/prepared/bundle"
+          nix develop -c bash .github/scripts/package.sh "${RUNNER_TEMP}/prepared/bundle"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         id: prepared
         with:
@@ -41,8 +52,8 @@ jobs:
           path: ${{ runner.temp }}/prepared/
           if-no-files-found: error
 
-  pull_request:
-    name: Upload candidate and open release PR
+  candidate:
+    name: Upload candidate and update the release PR
     environment: release-pr
     needs: prepare
     concurrency: hackage
@@ -50,6 +61,8 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+    env:
+      VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -60,37 +73,73 @@ jobs:
           artifact-ids: ${{ needs.prepare.outputs.artifact }}
           digest-mismatch: error
           path: ${{ runner.temp }}/prepared
-      - run: git apply --index "$RUNNER_TEMP/prepared/release.patch"
+      - name: Apply the tested release on the current master
+        id: apply
+        env:
+          PREVIOUS: ${{ needs.prepare.outputs.previous }}
+        shell: bash
+        run: |
+          master=$(git ls-remote --exit-code origin refs/heads/master | cut -f1)
+          [[ ${master} == "${GITHUB_SHA}" ]] || { echo "Master moved. Run Open release PR again."; exit 1; }
+          patch="${RUNNER_TEMP}/prepared/release.patch"
+          if [[ -s ${patch} ]]; then
+            git apply --index "${patch}"
+            ref="refs/heads/release/v${VERSION}"
+            current=$(git ls-remote origin "${ref}" | cut -f1)
+            if [[ -n ${current} ]]; then
+              git fetch origin "${ref}"
+              author=$(git log -1 --format=%ae "${current}")
+              if [[ ${author} != '41898282+github-actions[bot]@users.noreply.github.com' ]]; then
+                echo "Release branch has manual edits. Save them on master before replacing the branch."
+                exit 1
+              fi
+            fi
+            if [[ ${current} != "${PREVIOUS}" ]]; then
+              # A previous attempt may have pushed the branch before PR creation failed.
+              test -n "${current}"
+              git diff --cached --exit-code "${current}"
+            fi
+            echo "current=${current}" >> "${GITHUB_OUTPUT}"
+          fi
       - name: Upload candidate source and Haddocks
         env:
           HACKAGE_TOKEN: ${{ secrets.HACKAGE_CANDIDATE_TOKEN }}
-        run: nix shell .#cabal -c python3 .github/scripts/publish.py candidate "$RUNNER_TEMP/prepared/bundle"
-      - name: Open the release PR
+        run: nix shell .#cabal -c python3 .github/scripts/publish.py candidate "${RUNNER_TEMP}/prepared/bundle"
+      - name: Link the candidate
+        run: |
+          url="https://hackage.haskell.org/package/${GITHUB_REPOSITORY#*/}-${VERSION}/candidate"
+          echo "- [Review the Hackage candidate and Haddocks](${url})." | tee "${RUNNER_TEMP}/notes.md" >> "${GITHUB_STEP_SUMMARY}"
+      - name: Open or refresh the release PR
+        if: ${{ !needs.prepare.outputs.recover }}
         env:
           GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN || github.token }}
-          VERSION: ${{ inputs.version }}
+          PREVIOUS: ${{ steps.apply.outputs.current }}
         run: |
-          branch="release/v$VERSION"
-          url="https://hackage.haskell.org/package/${GITHUB_REPOSITORY#*/}-$VERSION/candidate"
+          branch="release/v${VERSION}"
           {
-            echo "- [Review the Hackage candidate and Haddocks]($url)." | tee -a "$GITHUB_STEP_SUMMARY"
             echo '- Merge this PR once CI passes.'
             echo '- In the **master** CI run, choose **Review deployments → hackage → Approve and deploy**.'
             echo
             python3 .github/scripts/release.py notes
-          } > "$RUNNER_TEMP/notes.md"
+          } >> "${RUNNER_TEMP}/notes.md"
           gh auth setup-git
-          if git ls-remote --exit-code origin "refs/heads/$branch"; then
-            git fetch origin "refs/heads/$branch"
-            git diff --cached --exit-code FETCH_HEAD
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Prepare release v${VERSION}"
+          git push --force-with-lease="refs/heads/${branch}:${PREVIOUS}" origin "HEAD:refs/heads/${branch}"
+          existing=$(gh pr list --head "${branch}" --base master --json number,isCrossRepository --jq 'map(select(.isCrossRepository == false))[0].number // empty')
+          if [[ -n ${existing} ]]; then
+            gh pr edit "${existing}" --body-file "${RUNNER_TEMP}/notes.md"
           else
-            test "$?" -eq 2
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -m "Prepare release v$VERSION"
-            git push origin "HEAD:refs/heads/$branch"
+            gh pr create --base master --head "${branch}" --title "Release v${VERSION}" --body-file "${RUNNER_TEMP}/notes.md"
           fi
-          existing=$(gh pr list --head "$branch" --base master --json url --jq '.[0].url // empty')
-          if [[ -z $existing ]]; then
-            gh pr create --base master --head "$branch" --title "Release v$VERSION" --body-file "$RUNNER_TEMP/notes.md"
-          fi
+
+  recover:
+    name: Verify the refreshed master candidate
+    needs: [prepare, candidate]
+    if: needs.prepare.outputs.recover
+    permissions:
+      contents: write
+    uses: ./.github/workflows/haskell-ci.yml
+    with:
+      recover_version: ${{ needs.prepare.outputs.recover }}

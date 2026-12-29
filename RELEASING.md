@@ -1,16 +1,19 @@
 # Releasing a GHC TypeLits plugin
 
-- Run **Actions → Open release PR** on `master` and enter the version without `v`.
+- Run **Actions → Open release PR** on `master` and enter the next version without `v`.
 - Review the public Hackage candidate and Haddocks. Merge the PR once CI passes.
 - In the `master` CI run, choose **Review deployments → hackage → Approve and deploy**.
 
 ## Changelog entries
 
-For user-visible changes, run `nix develop`, then [`qlog entry`](https://github.com/QBayLogic/qlog). Commit the new file in `changelog/entries/` with your PR. Check entries with `qlog check --all`. A release needs at least one entry. The workflow collects them into `CHANGELOG.md`. Keep the latest heading in sync with the Cabal version and put unreleased changes in qlog entries.
+Run `nix develop`, then [`qlog entry`](https://github.com/QBayLogic/qlog). Commit the new file in `changelog/entries/` with your PR. Check entries with `qlog check --all`. A new release needs at least one entry.
+
+The workflow collects entries into `CHANGELOG.md` and increments the Cabal version. From `0.8.4`, choose `0.8.5` for a minor release or `0.9.0` for a major release.
 
 ## One-time setup
 
-Protect `master` with **All jobs finished**. Restrict both GitHub environments to `master` and store the Hackage maintainer tokens as separate environment secrets.
+- Protect `master` with **Require branches to be up to date before merging**. Require **Release checks**, **All jobs finished** and all nine compiler jobs, including **Haskell-CI - Linux - ghc-9.2.8**.
+- Restrict both GitHub environments to `master`. Store the Hackage maintainer tokens as separate environment secrets.
 
 | Environment | Setup |
 | --- | --- |
@@ -19,16 +22,16 @@ Protect `master` with **All jobs finished**. Restrict both GitHub environments t
 
 After reviewers are in place, set the repository variable `HACKAGE_PUBLISH=true` and allow Actions to create tags and releases. Until then, you can still prepare candidates.
 
-## Recovery
+## Refresh or recover a release
 
-Each Cabal upload gets up to three attempts with a 90-second timeout and waits of 5 and 15 seconds. CI retries transient errors when checking Hackage, skips identical uploads and resends only missing files.
+- **PR still open** — Land fixes on `master`. Run **Open release PR** again with the same version. It replaces the candidate and Haddocks and updates the existing PR. The workflow rebuilds its own `release/vVERSION` branch and stops if someone committed manual edits there.
+- **Already on master, still unpublished** — Run **Open release PR** with the current version. It keeps the existing notes and date, refreshes the candidate, and runs CI on that commit. Review the candidate link in the run summary, then approve the `hackage` deployment in that run.
+- **Upload or tagging interrupted** — Choose **Re-run failed jobs** on the original run. CI retains the merged build for 30 days. It skips matching published files, compares Haddocks by file contents and stops on conflicting published files or tags.
 
-Choose **Re-run failed jobs** on the original run to reuse its archives. CI retains the merged build for 30 days.
-
-If the source changed, prepare a new candidate before merging. Use a new version or review and retire the stale candidate and branch first. Inspect conflicting tags or expired artifacts manually. Never move a published tag.
+Each Cabal upload gets up to three attempts with a 90-second timeout and waits of 5 and 15 seconds. CI checks Hackage before resending. The published source must match the candidate byte for byte. CI builds the final Haddocks from the merged commit.
 
 ## Local checks
 
-- Preview notes without uploading anything with `nix develop -c qlog collect --version VERSION`.
+- Preview notes with `nix develop -c qlog collect --version VERSION`.
 - Run `cabal update` inside `nix develop`, then `bash .github/scripts/package.sh bundle` to test the unpacked source and build Haddocks in a fresh output directory.
-- When changing `tested-with`, run `bash .github/scripts/regenerate-ci.sh` with the haskell-ci version recorded in the generated file. CI runs on PRs and pushes to `master`. Run it manually to check another branch.
+- After changing `tested-with`, run `python3 .github/scripts/regenerate-ci.py` with the haskell-ci version recorded in the workflow. CI runs `python3 .github/scripts/regenerate-ci.py --check` on every PR and push to `master`.

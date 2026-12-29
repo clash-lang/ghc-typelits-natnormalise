@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Bump a plugin, check CI metadata, or extract its release notes."""
 
+import os
 import re
 import subprocess
 import sys
@@ -47,10 +48,22 @@ def release_notes(version):
     return notes
 
 
+def check_next(old, version):
+    # Under the PVP, A.B is the major version and C the minor version.
+    a, b, c = version_key(old)
+    minor, major = f"{a}.{b}.{c + 1}", f"{a}.{b + 1}.0"
+    if version not in (minor, major):
+        raise ValueError(f"Expected {minor} (minor) or {major} (major) after {old}")
+
+
 def bump(version):
     path, text, old = manifest()
-    if version_key(version) <= version_key(old):
-        raise ValueError(f"Choose a version greater than {old}")
+    if version == old:
+        # Rebuild an unpublished candidate from master without redating its notes.
+        subprocess.check_output(["qlog", "clean"])
+        print(release_notes(old))
+        return
+    check_next(old, version)
     if any(p.is_symlink() for p in (path, LOG, ENTRIES.parent, ENTRIES)):
         raise ValueError("Refusing to edit a release through a symlink")
     if git("status", "--porcelain", "--ignored", "--", path, LOG, ENTRIES):
@@ -58,8 +71,8 @@ def bump(version):
     if not any(p for p in ENTRIES.iterdir() if not p.name.startswith(".")):
         raise ValueError("Add a changelog entry with qlog entry before releasing")
     release_notes(old)
-    subprocess.run(["qlog", "check", "--all"], check=True, stdout=sys.stderr)
-    subprocess.run(["qlog", "collect", "--version", version, "--insert", LOG, "--delete"], check=True)
+    subprocess.check_output(["qlog", "check", "--all"])
+    subprocess.check_output(["qlog", "collect", "--version", version, "--insert", LOG, "--delete"])
     notes = release_notes(version)
     # qlog indents blank lines inside multi-paragraph items.
     clean = re.sub(r"(?m)^[ \t]+$", "", notes)
@@ -69,24 +82,33 @@ def bump(version):
 
 
 def check():
-    path, text, version = manifest()
-    workflow = Path(".github/workflows/haskell-ci.yml").read_text()
-    tested = re.findall(r"GHC\s*==\s*([\d.]+)", text)
-    matrix = re.findall(r"^\s*- compiler: ghc-([\d.]+)$", workflow, re.M)
-    if not tested or sorted(tested) != sorted(matrix):
-        raise ValueError("CI matrix differs from tested-with. Regenerate Haskell-CI.")
-
-    # HEAD^1 is the base of a PR merge ref, squash commit or merge commit.
-    old, = CABAL.findall(git("show", f"HEAD^1:{path}"))
+    path, _, version = manifest()
     release_notes(version)
-    if old == version:
-        subprocess.run(["qlog", "check", "--all"], check=True, stdout=sys.stderr)
-        return
-    if version_key(version) <= version_key(old):
-        raise ValueError("A release must increase the Cabal version")
-    if not git("diff", "--name-only", "HEAD^1", "HEAD", "--", LOG):
-        raise ValueError("Update CHANGELOG.md with the Cabal version")
-    subprocess.run(["qlog", "clean"], check=True, stdout=sys.stderr)
+    event = os.getenv("GITHUB_EVENT_NAME")
+    recovery = os.getenv("RECOVER_VERSION")
+    if recovery:
+        if (event != "workflow_dispatch" or recovery != version
+                or os.environ["GITHUB_REF"] != "refs/heads/master"):
+            raise ValueError("Recovery must match the version on master")
+    else:
+        # PRs use the base of the merge ref. A push can contain multiple commits.
+        base = os.environ["PUSH_BEFORE"] if event == "push" else "HEAD^1"
+        if event == "push" and (not re.fullmatch("[0-9a-f]{40}", base)
+                                or git("merge-base", base, "HEAD").strip() != base):
+            raise ValueError("Expected the push to advance the previous master commit")
+        old, = CABAL.findall(git("show", f"{base}:{path}"))
+        if old == version or event == "workflow_dispatch":
+            subprocess.check_output(["qlog", "check", "--all"])
+            return
+        check_next(old, version)
+        if not git("diff", "--name-only", base, "HEAD", "--", LOG):
+            raise ValueError("Update CHANGELOG.md with the Cabal version")
+
+    subprocess.check_output(["qlog", "clean"])
+    if git("tag", "--list", f"v{version}"):
+        if event == "push" and git("rev-list", "-1", f"v{version}") == git("rev-parse", "HEAD"):
+            return
+        raise ValueError(f"Tag v{version} already exists")
     print(f"version={version}")
 
 
@@ -101,5 +123,5 @@ if __name__ == "__main__":
                 print(release_notes(manifest()[2]))
             case _:
                 sys.exit("Usage: release.py check | bump VERSION | notes")
-    except (ValueError, OSError, subprocess.CalledProcessError) as error:
+    except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
         sys.exit(f"Release check failed: {error}")

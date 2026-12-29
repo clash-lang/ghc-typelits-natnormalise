@@ -4,7 +4,7 @@
 #
 # To regenerate the script (for example after adjusting tested-with) run
 #
-#   bash .github/scripts/regenerate-ci.sh
+#   python3 .github/scripts/regenerate-ci.py
 #
 # For more information, see https://github.com/haskell-CI/haskell-ci
 #
@@ -19,6 +19,15 @@ on:
   push:
     branches: [master]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      recover_version:
+        description: Unpublished master version refreshed by Open release PR
+        required: true
+        type: string
+
+env:
+  RECOVER_VERSION: ${{ inputs.recover_version }}
 
 permissions:
   contents: read
@@ -253,27 +262,31 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - name: Check tested-with against the GHC matrix
+        run: python3 .github/scripts/regenerate-ci.py --check
       - id: check
-        run: nix shell .#qlog -c python3 .github/scripts/release.py check >> "$GITHUB_OUTPUT"
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: nix shell .#qlog -c python3 .github/scripts/release.py check >> "${GITHUB_OUTPUT}"
       - name: Match the release PR to its Hackage candidate
         if: steps.check.outputs.version && github.event_name == 'pull_request'
         shell: bash
         env:
           VERSION: ${{ steps.check.outputs.version }}
         run: |
-          id="$(basename ./*.cabal .cabal)-$VERSION"
-          nix shell .#cabal -c cabal sdist all --output-dir="$RUNNER_TEMP"
+          id="$(basename ./*.cabal .cabal)-${VERSION}"
+          nix shell .#cabal -c cabal sdist all --output-dir="${RUNNER_TEMP}"
           curl -fsSL --retry 2 -H 'Cache-Control: no-cache' \
-            "https://hackage.haskell.org/package/$id/candidate/$id.tar.gz" | cmp - "$RUNNER_TEMP/$id.tar.gz"
+            "https://hackage.haskell.org/package/${id}/candidate/${id}.tar.gz" | cmp - "${RUNNER_TEMP}/${id}.tar.gz"
       - name: Build and test the merged release
-        if: steps.check.outputs.version && github.event_name == 'push'
-        run: nix develop -c bash .github/scripts/package.sh "$RUNNER_TEMP/bundle"
+        if: steps.check.outputs.version && (github.event_name == 'push' || inputs.recover_version)
+        run: nix develop -c bash .github/scripts/package.sh "${RUNNER_TEMP}/bundle"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         id: bundle
-        if: steps.check.outputs.version && github.event_name == 'push'
+        if: steps.check.outputs.version && (github.event_name == 'push' || inputs.recover_version)
         with:
           name: release-${{ github.run_attempt }}
           path: ${{ runner.temp }}/bundle/
@@ -294,12 +307,13 @@ jobs:
     name: Release v${{ needs.checks.outputs.version }} to Hackage
     needs: [all, checks]
     if: >-
-      github.event_name == 'push' && github.ref == 'refs/heads/master' &&
+      (github.event_name == 'push' || inputs.recover_version) &&
+      github.ref == 'refs/heads/master' &&
       github.repository_owner == 'clash-lang' && needs.checks.outputs.artifact &&
       vars.HACKAGE_PUBLISH == 'true'
     environment:
       name: hackage
-      url: https://hackage.haskell.org/package/${{ github.event.repository.name }}-${{ needs.checks.outputs.version }}/candidate
+      url: https://hackage.haskell.org/package/${{ github.event.repository.name }}-${{ needs.checks.outputs.version }}
     concurrency: hackage
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -316,7 +330,7 @@ jobs:
       - name: Verify the candidate and publish
         env:
           HACKAGE_TOKEN: ${{ secrets.HACKAGE_TOKEN }}
-        run: nix shell .#cabal -c python3 .github/scripts/publish.py upload "$RUNNER_TEMP/bundle"
+        run: nix shell .#cabal -c python3 .github/scripts/publish.py upload "${RUNNER_TEMP}/bundle"
 
   release:
     name: Tag and create GitHub release
@@ -334,9 +348,9 @@ jobs:
           TAG: v${{ needs.checks.outputs.version }}
         run: |
           python3 .github/scripts/publish.py check-tag
-          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft); then
-            test "$draft" = false || { echo "::error::Existing draft for $TAG needs review"; exit 1; }
+          if draft=$(gh release view "${TAG}" --json isDraft --jq .isDraft); then
+            test "${draft}" = false || { echo "::error::Existing draft for ${TAG} needs review"; exit 1; }
           else
-            python3 .github/scripts/release.py notes > "$RUNNER_TEMP/notes.md"
-            gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+            python3 .github/scripts/release.py notes > "${RUNNER_TEMP}/notes.md"
+            gh release create "${TAG}" --target "${GITHUB_SHA}" --title "${TAG}" --notes-file "${RUNNER_TEMP}/notes.md"
           fi

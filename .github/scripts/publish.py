@@ -2,12 +2,15 @@
 """Upload a candidate or publish the reviewed package after approval."""
 
 import gzip
+import io
 import os
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
-from pathlib import Path
+import zlib
+from pathlib import Path, PurePosixPath
 
 from release import manifest, release_notes
 
@@ -38,18 +41,40 @@ def check_tag(package, version, *, resume):
         raise ValueError(f"Conflicting tag v{version} points at {target}")
 
 
-def matches(path, remote, *, docs=False):
+def doc_files(data):
+    """Compare the files Hackage serves, independent of tar metadata and layout."""
+    if data.startswith(b"\x1f\x8b"):
+        data = gzip.decompress(data)
+    files = {}
+    directories = set()
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as archive:
+        for member in archive:
+            path = PurePosixPath(member.name)
+            if (path.is_absolute() or ".." in path.parts or "\\" in member.name
+                    or path in files or member.size < 0):
+                raise ValueError(f"Unsafe or duplicate documentation path: {member.name!r}")
+            directories.update(path.parents)
+            if member.isdir() and not member.size:
+                directories.add(path)
+            elif member.isfile() and not member.issparse() and path.parts:
+                files[path] = archive.extractfile(member).read()
+            else:
+                raise ValueError(f"Invalid documentation entry: {member.name!r}")
+        # tarfile can silently stop at a malformed header after a valid file.
+        end = data[archive.offset:]
+        if not files or files.keys() & directories or len(end) < 1024 or len(end) % 512 or any(end):
+            raise ValueError("Invalid documentation archive")
+    return files
+
+
+def matches(remote, expected, *, docs=False, replaceable=False):
     data = get(remote)
     if data is None:
         return False
-    expected = path.read_bytes()
-    if docs:
-        # Hackage can serve the documentation tar with or without gzip.
-        if data.startswith(b"\x1f\x8b"):
-            data = gzip.decompress(data)
-        expected = gzip.decompress(expected)
-    if data != expected:
-        raise ValueError(f"Hackage content differs for {path.name}. Inspect before continuing.")
+    if (doc_files(data) if docs else data) != expected:
+        if replaceable:
+            return False
+        raise ValueError(f"Hackage content differs for {remote}. Inspect before continuing.")
     print(f"{remote} matches the tested archive.")
     return True
 
@@ -58,11 +83,10 @@ def upload(folder, name, token, *, candidate, docs=False):
     path = folder / (name + ("-docs.tar.gz" if docs else ".tar.gz"))
     base = f"{name}/candidate" if candidate else name
     remote = f"{base}/{'docs.tar' if docs else path.name}"
-    if matches(path, remote, docs=docs):
+    expected = doc_files(path.read_bytes()) if docs else path.read_bytes()
+    # Only candidate runs can replace existing files.
+    if not candidate and matches(remote, expected, docs=docs):
         return
-    # Published sources can outlive their candidate when only docs need a retry.
-    if not candidate and not docs and not matches(path, f"{name}/candidate/{path.name}"):
-        raise ValueError(f"Missing candidate for {name}")
 
     args = ["cabal", "upload", f"--token={token}"]
     if not candidate:
@@ -70,6 +94,9 @@ def upload(folder, name, token, *, candidate, docs=False):
     if docs:
         args.append("--documentation")
     for attempt, delay in enumerate((5, 15, 0), 1):
+        # A published source can outlive its candidate when only docs need a retry.
+        if not candidate and not docs and not matches(f"{name}/candidate/{path.name}", expected):
+            raise ValueError(f"Missing candidate for {name}")
         print(f"Uploading {path.name} (attempt {attempt}/3)", flush=True)
         try:
             if subprocess.run([*args, str(path)], timeout=90).returncode == 0:
@@ -78,7 +105,7 @@ def upload(folder, name, token, *, candidate, docs=False):
             # The exception includes the command-line token. Never print it.
             print("Cabal timed out.", flush=True)
         time.sleep(delay)
-        if matches(path, remote, docs=docs):
+        if matches(remote, expected, docs=docs, replaceable=candidate):
             return
     raise ValueError(f"Upload failed for {path.name}. Re-run failed jobs to retry.")
 
@@ -94,7 +121,8 @@ def main():
     candidate = action in ("preflight", "candidate")
     if not candidate and action not in ("upload", "check-tag"):
         raise ValueError("Expected preflight, candidate DIR, upload DIR or check-tag")
-    event = "workflow_dispatch" if candidate else "push"
+    recovery = os.getenv("RECOVER_VERSION") == version
+    event = "workflow_dispatch" if candidate or recovery else "push"
     if os.environ["GITHUB_EVENT_NAME"] != event:
         raise ValueError(f"{action} requires {event}")
     release_notes(version)
@@ -106,7 +134,7 @@ def main():
     if not token:
         raise ValueError("Missing Hackage environment secret")
     folder, = map(Path, args)
-    subprocess.run(["sha256sum", "--check", "SHA256SUMS"], cwd=folder, check=True)
+    subprocess.check_output(["sha256sum", "--check", "SHA256SUMS"], cwd=folder)
     upload(folder, name, token, candidate=candidate)
     upload(folder, name, token, candidate=candidate, docs=True)
 
@@ -114,5 +142,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
+    except (ValueError, KeyError, OSError, EOFError, zlib.error, tarfile.TarError,
+            subprocess.CalledProcessError) as error:
         sys.exit(f"Release failed: {error}")
