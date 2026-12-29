@@ -100,6 +100,8 @@ def check():
             raise ValueError("Change the marker and increase the Cabal version together")
         release_notes(version)
         subprocess.run(["qlog", "clean"], check=True, stdout=sys.stderr)
+    else:
+        subprocess.run(["qlog", "check", "--all"], check=True, stdout=sys.stderr)
     print(f"package={path.stem}")
     print(f"version={version}")
     print(f"requested={'true' if changed else 'false'}")

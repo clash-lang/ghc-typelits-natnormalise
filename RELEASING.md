@@ -4,7 +4,7 @@
 
 For each user-visible change, run `qlog entry` and commit the new Markdown file in `changelog/entries/` with your PR. [QBayLogic's qlog](https://github.com/QBayLogic/qlog) groups entries by category and adds issue and PR links. The release workflow maintains `CHANGELOG.md`.
 
-Install the same revision as CI with `bash .github/scripts/install-qlog.sh` (requires [pipx](https://pipx.pypa.io/) and Python 3.11+). You can also write an entry by hand, for example `changelog/entries/fix-regression.md` with the following content.
+Run `nix develop` to get the same qlog as CI, or run `nix run .#qlog -- entry` without the development shell. You can also write an entry by hand, for example `changelog/entries/fix-regression.md` with the following content.
 
 ```markdown
 ---
@@ -44,11 +44,10 @@ Choose **Re-run failed jobs** on the original CI run. The build retains the arch
 
 ## Local checks
 
-With Python 3.11+, Git and qlog on your path, run these from the repository root. The preview prints the proposed changelog section without modifying files. Once the entries are committed, add `--write` to update the release files and remove collected entries locally.
+Inside `nix develop`, preview the proposed changelog section without modifying files. Once the entries are committed, add `--write` to update the release files and remove collected entries locally.
 
 ```sh
 python3 .github/scripts/release.py prepare VERSION
-python3 -B -m unittest discover -s .github/scripts
 ```
 
 CI builds the release archives with GHC 9.8.4 and Cabal 3.14.2.0. To reproduce it locally, update the Cabal index and run the following in Bash with the version in the working tree.

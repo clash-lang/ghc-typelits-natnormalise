@@ -39,4 +39,8 @@ To the header of your file.
 
 ## Contributing
 
+Run `nix develop` for GHC 9.8.4, Cabal and qlog. To switch GHC, run
+`nix develop .#ghc9103`, for example. Available shells are `ghc948`, `ghc967`,
+`ghc984`, `ghc9103`, `ghc9124` and `ghc9142`. Run `cabal test all` inside the shell.
+
 For user-visible changes, [add a changelog entry with qlog](RELEASING.md#changelog-entries) in your PR.

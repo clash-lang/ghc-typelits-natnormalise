@@ -25,12 +25,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - run: bash .github/scripts/install-qlog.sh
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - id: patch
         env:
           VERSION: ${{ inputs.version }}
         run: |
-          python3 .github/scripts/release.py prepare "$VERSION" --write >> "$GITHUB_STEP_SUMMARY"
+          nix shell .#qlog -c python3 .github/scripts/release.py prepare "$VERSION" --write >> "$GITHUB_STEP_SUMMARY"
           git add -- .github/release-version CHANGELOG.md ./*.cabal changelog/entries
           git diff --cached --check
           git diff --cached --binary > release.patch
