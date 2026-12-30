@@ -1,0 +1,115 @@
+{
+  "nodes": {
+    "clash-release": {
+      "inputs": {
+        "flake-utils": [
+          "flake-utils"
+        ],
+        "nixpkgs": [
+          "nixpkgs"
+        ],
+        "qlog": "qlog"
+      },
+      "locked": {
+        "lastModified": 1798590850,
+        "narHash": "sha256-Pbjcjr9uYejsxW9z5Cig0p/N1idqSp9Sw445kwMBosc=",
+        "owner": "clash-lang",
+        "repo": "clash-release",
+        "rev": "61090f77e7d31b32b53d05656c87fc317fac1fc1",
+        "type": "github"
+      },
+      "original": {
+        "owner": "clash-lang",
+        "repo": "clash-release",
+        "type": "github"
+      }
+    },
+    "flake-utils": {
+      "inputs": {
+        "systems": "systems"
+      },
+      "locked": {
+        "lastModified": 1731533236,
+        "narHash": "sha256-l0KFg5HjrsfsO/JpG+r7fRrqm12kzFHyUHqHCVpMMbI=",
+        "owner": "numtide",
+        "repo": "flake-utils",
+        "rev": "11707dc2f618dd54ca8739b309ec4fc024de578b",
+        "type": "github"
+      },
+      "original": {
+        "owner": "numtide",
+        "repo": "flake-utils",
+        "type": "github"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1796459985,
+        "narHash": "sha256-AZFmkgxVzf8pAhn1IBXYyU2NJbHI5o0zg+6ptEIfHbA=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "81aaf405385a4a2b475fa9983647adf5e057f87b",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "qlog": {
+      "inputs": {
+        "flake-utils": [
+          "clash-release",
+          "flake-utils"
+        ],
+        "nixpkgs": [
+          "clash-release",
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1796139281,
+        "narHash": "sha256-zxrKeY39/qHzLcyhpE7M9CoW4ctSkekfSRZpUmZQtdI=",
+        "owner": "QBayLogic",
+        "repo": "qlog",
+        "rev": "487e4aa0e5c25b5f0fe0dadf5c23da046d44d3b8",
+        "type": "github"
+      },
+      "original": {
+        "owner": "QBayLogic",
+        "repo": "qlog",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "clash-release": "clash-release",
+        "flake-utils": "flake-utils",
+        "nixpkgs": "nixpkgs",
+        "qlog": [
+          "clash-release",
+          "qlog"
+        ]
+      }
+    },
+    "systems": {
+      "locked": {
+        "lastModified": 1681028828,
+        "narHash": "sha256-Vy1rq5AaRuLzOxct8nz4T6wlgyUR7zLU309k9mBC768=",
+        "owner": "nix-systems",
+        "repo": "default",
+        "rev": "da67096a3b9bf56a91d16901293e51ba5b49a27e",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nix-systems",
+        "repo": "default",
+        "type": "github"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

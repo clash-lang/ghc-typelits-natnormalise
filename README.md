@@ -36,3 +36,22 @@ To use the plugin, add
 ```
 
 To the header of your file.
+
+## Contributing
+
+Run `nix develop` for GHC 9.8.4, Cabal, qlog and
+[`clash-release`](https://github.com/clash-lang/clash-release). To switch GHC, use
+`nix develop .#ghc9103`. Available shells are `ghc948`, `ghc967`, `ghc984`,
+`ghc9103`, `ghc9124` and `ghc9142`.
+
+Build before testing so GHC can find the plugins on a fresh checkout.
+
+```sh
+cabal build all --enable-tests
+cabal test all
+```
+
+CI reads the GHC versions directly from `tested-with` in `ghc-typelits-natnormalise.cabal`
+using [get-tested](https://github.com/Kleidukos/get-tested). Edit that list to change the CI matrix.
+
+For user-visible changes, [add a changelog entry with qlog](RELEASING.md#changelog-entries) in your PR.

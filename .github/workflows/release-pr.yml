@@ -1,0 +1,30 @@
+name: Open release PR
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Next minor or major version, or the current unpublished version to recover
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    uses: clash-lang/clash-release/.github/workflows/prepare.yml@61090f77e7d31b32b53d05656c87fc317fac1fc1
+    permissions:
+      contents: write
+      pull-requests: write
+    with:
+      version: ${{ inputs.version }}
+
+  recover:
+    needs: prepare
+    if: needs.prepare.outputs.recover_version
+    permissions:
+      contents: write
+    uses: ./.github/workflows/haskell-ci.yml
+    with:
+      recover_version: ${{ needs.prepare.outputs.recover_version }}
