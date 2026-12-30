@@ -206,7 +206,7 @@ jobs:
       artifact: ${{ steps.check.outputs.artifact }}
     steps:
       - id: check
-        uses: clash-lang/clash-release@83a1876d07e93242720e4a617926780e8a41e391
+        uses: clash-lang/clash-release@61090f77e7d31b32b53d05656c87fc317fac1fc1
         with:
           release_branch: ${{ vars.RELEASE_BRANCH }}
           recover_version: ${{ inputs.recover_version }}
@@ -226,7 +226,7 @@ jobs:
     if: needs.checks.outputs.artifact && vars.HACKAGE_PUBLISH == 'true'
     permissions:
       contents: write
-    uses: clash-lang/clash-release/.github/workflows/publish.yml@83a1876d07e93242720e4a617926780e8a41e391
+    uses: clash-lang/clash-release/.github/workflows/publish.yml@61090f77e7d31b32b53d05656c87fc317fac1fc1
     with:
       artifact: ${{ needs.checks.outputs.artifact }}
       tag: ${{ needs.checks.outputs.tag }}

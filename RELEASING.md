@@ -25,8 +25,8 @@ After reviewers are in place, set the repository variable `HACKAGE_PUBLISH=true`
 ## Refresh or recover a release
 
 - **PR still open** — Land fixes on `master`. Run **Open release PR** again with the same version. It replaces the candidate and Haddocks and updates the existing PR. The workflow rebuilds its own `release/vVERSION` branch and stops if someone committed manual edits there.
-- **Already on master, still unpublished** — Run **Open release PR** with the current version. It keeps the existing notes and date, refreshes the candidate, and runs CI on that commit. Review the candidate link in the run summary, then approve the `hackage` deployment in that run.
-- **New changes have landed on master** — [Restore the candidate from the original run’s bundle](https://github.com/clash-lang/clash-release#uploads-and-recovery) to keep later changes out of this release.
+- **Refresh an unpublished version from current master** — Run **Open release PR** with the current version. This includes later changes, keeps the notes and date, and requires no pending qlog entries. Review the new candidate in the run summary, then approve the new `hackage` deployment.
+- **Keep later changes out of the release** — [Restore the candidate from the original run’s bundle](https://github.com/clash-lang/clash-release#uploads-and-recovery).
 - **Upload or tagging interrupted** — Choose **Re-run failed jobs** on the original run. Once the source is on Hackage, use the original bundle to finish publishing. CI retains it for 30 days, skips matching files and stops on conflicting files or tags.
 
 [clash-release](https://github.com/clash-lang/clash-release#uploads-and-recovery) makes up to three attempts per Cabal upload. It checks Hackage before retrying.

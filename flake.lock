@@ -11,11 +11,11 @@
         "qlog": "qlog"
       },
       "locked": {
-        "lastModified": 1798590495,
-        "narHash": "sha256-s9COmuDOIS24vSeH5HG5TkHljnZDjE1jvyrRXt+lNnI=",
+        "lastModified": 1798590850,
+        "narHash": "sha256-Pbjcjr9uYejsxW9z5Cig0p/N1idqSp9Sw445kwMBosc=",
         "owner": "clash-lang",
         "repo": "clash-release",
-        "rev": "83a1876d07e93242720e4a617926780e8a41e391",
+        "rev": "61090f77e7d31b32b53d05656c87fc317fac1fc1",
         "type": "github"
       },
       "original": {
